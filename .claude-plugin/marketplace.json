@@ -1,0 +1,16 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "scheti",
+  "description": "Конвертиране на продажби, покупки и протоколи за самоначисляване към файл за импорт в Счетоводство Плюс (BMScety V3.0)",
+  "owner": {
+    "name": "Scheti"
+  },
+  "plugins": [
+    {
+      "name": "scheti",
+      "description": "Продажби, покупки и протоколи от Excel, CSV, TXT и експорти на други програми (вкл. AI Accounting) → файл за импорт в Счетоводство Плюс, с дневниците по ДДС",
+      "source": "./plugins/scheti",
+      "category": "productivity"
+    }
+  ]
+}
