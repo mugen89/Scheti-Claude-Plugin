@@ -36,7 +36,7 @@ Claude разглежда файла, предлага сметки и коло�
 могат да работят.
 
 ```
-/plugin marketplace add mugen89/Scheti-Claude-Plugin
+/plugin marketplace add https://github.com/mugen89/Scheti-Claude-Plugin.git
 /plugin install scheti@scheti
 /reload-plugins
 ```
@@ -108,7 +108,7 @@ user in Bulgarian.
 **Install.** Claude app: Plugins → Add → Add marketplace →
 `https://github.com/mugen89/Scheti-Claude-Plugin` → install `scheti` (code
 execution on). Claude Code (needs Python 3):
-`/plugin marketplace add mugen89/Scheti-Claude-Plugin`, then
+`/plugin marketplace add https://github.com/mugen89/Scheti-Claude-Plugin.git`, then
 `/plugin install scheti@scheti` and `/reload-plugins`; turn on auto-update for
 the `scheti` marketplace in `/plugin`.
 
