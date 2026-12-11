@@ -1,0 +1,91 @@
+# The import file (BMScety V3.0 / V2.0)
+
+What `build.py` writes and `check_import.py` reads — for explaining a file to the
+user or finding why Счетоводство Плюс rejected one. Never write or edit this file
+by hand: the byte layout is reproduced from the web application's engine and
+checked against it; a hand edit breaks what the checks guarantee.
+
+## Encoding and frame
+
+- Windows-1251 (Cyrillic), lines ending CRLF; characters outside Windows-1251
+  are replaced (ö→o, ß→?) and reported.
+- Line 1: `Text Export To BMScety V3.0` (protocols: `V2.0` by default).
+- Line 2: `BULSTAT=<ЕИК of the company>`.
+- Documents, then a last line `0` (no line break after it).
+- Fields are separated by `|`; amounts use a decimal comma, no thousands
+  separator, no trailing zeros (`1200`, `1200,5`); an empty slot is nothing.
+
+## One document
+
+Every row of a document starts with its sequence number (1, 2, 3… in the file).
+
+```
+1|1|0000001234|03.11.2026|BG123456789|03.11.2026|1|Алфа ООД|          ← header
+1|1|10|D411|AN|$|1200||K702|||1000||K4532|||200||                     ← статия 1
+1|1|Prod|Продажби|0|F|||1000|200|1000|200||||||||||||||               ← дневник продажби
+1|1|STTV|0|коментар                                                   ← ДДС вид / коментар
+1|2|20|D501|||1200||K411|AN|$|1200||                                  ← статия 2: плащане в брой
+```
+
+**Header**: seq | doc type | number | date | counterparty ДДС № / ЕИК |
+счетоводна дата | folder | counterparty name |
+
+**Statement** (статия): seq | statement no. (1, or 2 for the cash payment) |
+operation code | then blocks of 5: `D`/`K`+account | sub | marker | amount |
+quantity. Debits must equal credits.
+
+- Sales: `D411` (gross) against one `K7xx` per revenue account + `K4532` (VAT).
+- Purchases: one `D6xx/3xx` per expense account + `D4531` (VAT with credit
+  right) against `K401` (gross). A foreign supplier: gross debits, no 4531.
+- Protocols: `D4531` (or the no-credit account) against `K4532`, the tax only.
+
+**Prod** (дневник продажби): seq | 1 | Prod | operation name (≤30) | ДДС вид |
+различна основа T/F | then the ledger slots: V3.0 к.8а, к.9 … к.25 (V2.0 has
+no к.8а slot). к.9 = sum of the bases (к.22–к.25 excluded), к.10 = sum of the taxes.
+
+**POK** (дневник покупки; V2.0 writes `Pok`): seq | 1 | POK | operation name |
+ДДС вид | T or empty | к.8а | (empty) | к.9 без право на ДК (основа + ДДС) |
+к.10 / к.11 пълен ДК основа / ДДС | к.12 / к.13 частичен ДК основа / ДДС | …
+
+**STTV**: seq | 1 | STTV | the diary's вид код | comment (≤255).
+
+A протокол за самоначисляване is the one document with both a Prod and a POK row.
+
+## ДДС вид codes written by the converters
+
+Sales (Prod): 0 (20%), 5 (9%), 3 (износ 0%), 2 (ВОД), 1 (освободени),
+6 (other 0% columns, or several columns at once), 4 (ВОП / чл.82 / к.16).
+Purchases (POK): 1 пълен ДК, 2 частичен ДК, 0 без ДК, 3 различна основа /
+обратно начисляване / смесено. STTV: sales 0, 8 (ВОД), 7, 10; purchases 0 or 9;
+protocols 5.
+
+## The review workbook
+
+Beside every file `build.py` writes `<file>_pregled.xlsx` (`review.py`), for the
+accountant to check the conversion:
+
+- **Преглед** — the file, the ledger totals, the warnings, what is unusual,
+  what was left out;
+- **Документи** — the file flattened: one row per document, its lines side by
+  side under the field names of the specification (Poreden_No_Doc1, VidDoc,
+  NoDoc … D'Smetka', ASubSm, PNomer, Value … DO_All · к.9 …). „%“ is an empty
+  field, as in the office's own working sheets; an empty cell is a field that
+  line does not have. A row „Общо“ sums the ledger columns;
+- **Сметки** — every account booked, with its side, documents, amount and the
+  partners' groups; then what is unusual (`unusual.md`);
+- **Източник** — the client's rows at their own rows and columns, each with
+  the document it went into; a row with data in no document is yellow, a
+  document not written red;
+- **Полета** — what each field means.
+
+The workbook is for reading: a correction goes into the documents, the
+mapping or the profile, and the file is built again. For a file another
+program wrote: `review.py <file>.txt`.
+
+## Reading a rejected or unknown file
+
+Run `check_import.py <file>`: it reports the encoding (UTF-8 is the usual reason
+for unreadable Cyrillic), unbalanced statements, rows that do not split into
+5-field blocks, the missing closing `0`, and the diary totals. With `--compare`
+it shows the first lines where two files differ — useful against a file the web
+application wrote for the same source.

@@ -1,0 +1,117 @@
+# Client profile (`scheti-profile/1`) and settings
+
+What stays the same for a client from month to month: the company ЕИК, the
+accounts, the folder, the operation codes of its Счетоводство Плюс
+nomenclature, the cash account, and the decisions the accountant took. Kept in
+the user's working folder:
+
+```
+scheti-clients/
+  201654603/                      ← one folder per client ЕИК — clients never mix
+    profile.json                  ← this file
+    prihodi-ai.mapping.json       ← mappings for this client's sources (optional)
+    razhodi-erp.mapping.json
+    history.jsonl                 ← every import file build.py wrote (clients.py)
+    smetkoplan.json               ← the client's Сметкоплан, when given (clients.py chart)
+    client.json                   ← the client's name, when no file gives it
+  _feedback/feedback.jsonl        ← the accountants' feedback (feedback.py)
+  _rates/                         ← БНБ's tables already fetched (lookup.py --cache)
+```
+
+`clients.py list` shows every client in the folder, `clients.py show <ЕИК>`
+one client: the profile, the import files made, the accounts they booked, the
+Сметкоплан and the feedback. Keep the whole `scheti-clients` folder: it is the
+plugin's memory of the office's clients.
+
+`build.py` finds `scheti-clients/<ЕИК>/profile.json` by the ЕИК in the documents
+file (next to that file or in the current folder, or up to 3 folders above).
+Create the folder the first time a client is converted and the accountant has
+confirmed the accounts; update it when a decision changes. Tell the user what
+you saved — it is their configuration.
+
+## Example
+
+```json
+{
+  "format": "scheti-profile/1",
+  "company": {"eik": "201654603", "name": "Примерна фирма ООД"},
+  "sales": {
+    "receivable": {"account": "411", "sub": "AN"},
+    "folder": 1,
+    "operation": {"code": "10", "name": "Продажби"},
+    "cash": {"account": "501", "operation_code": "20"},
+    "accounting_date": "document"
+  },
+  "purchases": {
+    "payable": {"account": "401", "marker": "PN"},
+    "folder": 2,
+    "cash": {"account": "501", "operation_code": "40"},
+    "accounting_date": "tax_period"
+  },
+  "protocols": {
+    "folder": 6,
+    "version": "V2.0"
+  },
+  "notes": [
+    "2026-11-20 счетоводителят: услуги от ЕС без ДДС → к.22 (eu-services)",
+    "Кредитните известия на Алфа ООД са с положителни суми в експорта"
+  ]
+}
+```
+
+`notes` is free text — record decisions and their date there, so the next
+conversation does not ask again.
+
+## Settings per kind
+
+The file's `settings` override the profile; a document's own fields override both.
+
+### sales
+
+| setting | default | meaning |
+|---------|---------|---------|
+| `receivable` | `{"account": null, "sub": "AN"}` | Дт of the statement (411 клиенти). The sub is the подсметка code written after the account; „$“ is added for a text sub. |
+| `vat_account` | `4532` | ДДС по продажби |
+| `folder` | — | default папка |
+| `operation` | — | default `{code, name}` when the lines give none |
+| `cash` | — | `{"account": "501", "operation_code": "…"}` for documents paid in cash |
+| `accounting_date` | `document` | `document` = the document date; `tax_period` = the 1st of the tax period's month (never before the document date — as the web app) |
+| `quantities` | `false` | write the quantity next to each revenue account |
+| `negative_doc_types` | `[3, 13, 23]` | document types written with negative amounts |
+| `receivable_currency_code` | — | a client kept in currency: the receivable's sub becomes this code and the currency amount is written |
+
+### purchases
+
+| setting | default | meaning |
+|---------|---------|---------|
+| `payable` | `{"account": null, "marker": "PN"}` | Кт of the statement (401 доставчици) and its marker |
+| `vat_account` | `4531` | ДДС по покупки |
+| `folder`, `operation`, `cash`, `negative_doc_types` | as in sales | |
+| `accounting_date` | `tax_period` | as in sales (the converters' purchases default) |
+| `quantities` | `true` | quantities on the expense accounts |
+| `foreign_header_only` | `true` | a foreign supplier → header row + statement only (gross, no 4531, no diary) |
+| `currency_marker` | — | e.g. `"PV"`: a document not in euro gets its currency amount on the payable under this code; quantities are then dropped… |
+| `currency_with_quantities` | `false` | …unless this is `true` („Доставчик - количество (PV)“ in the web app) |
+| `diary_rule` | `vba` | how a document's diary type is decided: `vba` = the licensed module („Покупки“), `ai` = the AI Accounting lane (`purchases-diary.md`) |
+| `out_of_diary_sttv` | `false` | write the STTV row also for documents outside the diary (the licensed module does) |
+| `uppercase_names` | `true` | supplier names in capitals |
+| `equalize` | `true` | spread rounding cents over the expense lines so the statement balances (never more than 5 cents in all) |
+
+### protocols
+
+| setting | default | meaning |
+|---------|---------|---------|
+| `version` | `V2.0` | file header; `V3.0` is needed for к.8а (чл.163а) and is chosen automatically then |
+| `doc_type` | `9` | „Протокол или друг документ за ДДС разчет“ |
+| `tax_debit` / `tax_credit` | `4531` / `4532` | the statement Дт 4531 / Кт 4532 |
+| `no_credit_debit` | — | Дт account when there is no right to credit (e.g. the expense account); empty = 4531 |
+| `folder` | — | default папка |
+| `operation` | `{"code": "459", "name_sales": "Самоначислен ДДС", "name_purchases": "Самоначислен ДДС"}` | |
+| `ground` | `services` | default основание |
+| `credit` | — (the ground's default) | `full`, `partial`, `none`, `absent` |
+| `vat_rate` | `20` | to compute the tax from the base |
+| `comment_prefix` / `comment_with_invoice_date` | `"ф. "` / `false` | the STTV comment made from `invoice` |
+| `different_base` | `true` | „различна основа“ T on both diary rows |
+| `skip_bulgarian` | `true` | a supplier with a Bulgarian ДДС № gets no protocol (skipped, listed) |
+| `numbering` | — | `{"last_used": "0000000892", "by_date": false}` — number the file from the next number, in file order or by date |
+| `accounting_date` | — | one счетоводна дата for all (default: each protocol's date) |

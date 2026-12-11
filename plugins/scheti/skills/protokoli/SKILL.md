@@ -17,6 +17,10 @@ application's engine, checked byte for byte — including against a protocols fi
 **Talk to the user in Bulgarian** (протокол, основание, данъчен кредит, дневник,
 папка). Relay what the scripts report, not their raw output.
 
+Every question is answered with да / не and carries your proposal; all
+questions go together, once; the hand-over always shows the accounts table.
+Read `references/interaction.md` once per conversation.
+
 ## Scripts
 
 All in `scripts/` next to this file — `<skill-dir>` below is this skill's base
@@ -31,6 +35,12 @@ user's folder.
 | `convert.py <file> --mapping m.json --out …` | any other list of invoices (a mapping with `"kind": "protocols"`) |
 | `build.py protokoli.documents.json --out protokoli.txt` | the import file, the report, a read-back check |
 | `check_import.py <file>.txt` | explain or check any import file |
+| `lookup.py ids\|vat\|rate …` | suppliers' numbers: format offline, validity in VIES; БНБ's exchange rate for a day (`references/online-checks.md`) |
+| `review.py <file>.txt` | the review workbook of any import file — build.py writes it itself (`references/import-file.md`) |
+| `insights.py <file>.txt` | the accounts the file books and what is unusual — build.py prints them itself (`references/unusual.md`) |
+| `clients.py show <ЕИК>` | the client's records: profile, earlier import files and their accounts, Сметкоплан, feedback |
+| `questions.py write\|read …` | many questions as an Excel to fill in (`references/interaction.md` §3) |
+| `feedback.py add <entry>.json` | record the accountant's correction (`references/interaction.md` §7) |
 
 ## Workflow
 
@@ -47,18 +57,39 @@ user's folder.
   optionally `ground`, `credit` (a `map` on a column such as the country or the
   description sets the ground per row).
 
+**The client.** Find the company ЕИК (the export, the file name, or ask).
+Run `clients.py show <ЕИК> --root "<work>/scheti-clients"` (`<work>`: the
+user's working folder). It shows the profile (`references/profile-format.md`),
+the earlier import files and the accounts they booked, the Сметкоплан and the
+feedback recorded for the client. Reuse what is settled and say so in one line.
+With no Сметкоплан, ask once whether the accountant can give it — `klienti`
+keeps it, and from then on every account is checked against it. For a long
+history, the sub-agent `scheti:client-keeper` gives a short brief
+(`references/interaction.md` §6, §8). Never take another client's settings
+unless the accountant names the client.
+
 ### 2. Agree what is not in the source
 
-Ask **once**, all together, with proposals (`references/protocol-grounds.md`):
+Ask **once**, all together, as да / не questions with proposals
+(`references/protocol-grounds.md`; more than five — the questionnaire workbook,
+`references/interaction.md` §3):
 
 - **the last protocol number used** in the client's Счетоводство Плюс → 
   `settings.numbering.last_used` (numbering in file order, or `by_date: true`);
 - **the ground** of each invoice: services (most foreign subscriptions,
-  software, advertising, transport) → `services` (к.14/к.15, confirmed); goods
-  from an EU supplier → `vop` (к.13/к.15). `convert.py` sets `services` only when
-  the export says „Услуга“ on every line and notes the rest — the export's
-  Стока/Услуга is often wrong (a subscription marked „Стока“), so decide by what
-  was bought;
+  software, advertising, transport between EU states) → `services` (к.14/к.15,
+  confirmed); goods from an EU supplier → `vop` (к.13/к.15). `convert.py` sets
+  `services` only when the export says „Услуга“ on every line and notes the
+  rest — the export's Стока/Услуга is often wrong (a subscription marked
+  „Стока“), so decide by what was bought. Goods transport to or from outside the
+  EU is 0% (чл.30), and its protocol is not settled
+  (`references/open-questions.md`, item 2);
+- **the supplier's number**: its VAT number with the country prefix; a supplier
+  outside the EU with none gets the client's substitute number
+  (`references/general-truths.md` §4). `lookup.py ids --documents` checks the
+  formats offline; offer `lookup.py vat` (VIES) and run it when the user agrees.
+  A number ending in `-EX` is a small-enterprise supplier that charges no VAT —
+  ask (`references/open-questions.md`, item 2);
 - **the right to credit**: full (default), partial, none, or no дневник-покупки
   row (`absent`);
 - the protocol date (default: the invoice date), the folder, the operation
@@ -73,7 +104,7 @@ protocol, where the supplier is Bulgarian, needs `"force": true`.
 
 ```
 python "<skill-dir>/scripts/convert.py" "<source>" --as protocols --out "<work>/protokoli.documents.json"
-python "<skill-dir>/scripts/build.py" "<work>/protokoli.documents.json" --out "<work>/protokoli_<period>.txt"
+python "<skill-dir>/scripts/build.py" "<work>/protokoli.documents.json" --out "<work>/protokoli_<period>.txt" --clients "<work>/scheti-clients"
 ```
 
 Put the agreed numbering, folder, ground and credit into the profile's
@@ -82,37 +113,83 @@ file (a missing number, folder, supplier ДДС №) — fix and build again.
 Credit notes from a foreign supplier become protocols with a negative base;
 say so.
 
-### 4. Hand over
+- **After the report** `build.py` prints:
+  - the accounts table („Сметки във файла“);
+  - „Необичайно“ (`references/unusual.md`).
 
-In Bulgarian: where the `.txt` is; the protocol numbers used (first–last) — the
-client's next number is the last plus one; the totals in both diaries (к.9/к.10,
-к.13–к.15 in sales; к.10/к.11 or к.12/к.13 or к.9 in purchases); the skipped
-Bulgarian suppliers; every warning and default the accountant should confirm.
+  It also writes the review workbook `<file>_pregled.xlsx` beside the `.txt`
+  (the client's rows, the file field by field with „%“ for an empty field, the
+  accounts), and records the file in the client's history.
 
-### 5. Keep the decisions
+### 4. Review what is unusual
+
+When the app offers the sub-agent `scheti:conversion-reviewer`, hand it the
+result. Give it the scripts and references folders (`<skill-dir>/scripts`,
+`<skill-dir>/references`), the documents JSON, the `.txt`, the source,
+`<work>/scheti-clients`, the ЕИК and the decisions already confirmed.
+Otherwise go through `references/unusual.md` yourself.
+
+Every item marked „потвърдете“ becomes a да / не question
+(`references/interaction.md` §4). Ask it with the hand-over, or before it when
+the answer may change the file. An answer „не“ means: correct the documents,
+the mapping or the profile, build again, and record the correction
+(`references/interaction.md` §7).
+
+### 5. Hand over
+
+Follow `references/interaction.md` §5, in Bulgarian and briefly:
+1. where the `.txt` and the review workbook `<file>_pregled.xlsx` are;
+2. the protocol numbers used (first–last) — the client's next number is the
+   last plus one; the skipped Bulgarian suppliers;
+3. the totals in both diaries (к.9/к.10, к.13–к.15 in sales; к.10/к.11 or
+   к.12/к.13 or к.9 in purchases);
+4. **the accounts table** as `build.py` printed it („Сметки във файла“);
+5. what is unusual, as numbered да / не questions — or „Необичайно: нищо“;
+6. anything decided by default, to confirm;
+7. „Ако нещо не е наред — кажете кой документ и какво.“
+
+### 6. Keep the decisions
 
 With the user's agreement update `scheti-clients/<ЕИК>/profile.json` →
 `protocols` (folder, operation, version, credit) and add a dated note per
 decided supplier („Anthropic, PBC → services, пълен ДК“), so next month's
 protocols need no questions. Remind the user the last number changes every month.
 
+When the accountant says something is wrong — now or in a later conversation —
+ask what, the right treatment, why, and for whom it holds; fix it; record it
+with `feedback.py add` (`references/interaction.md` §7).
+
 ## Good to know
 
 - The tax is `base × rate / 100` rounded to the cent (rate default 20%), or the
-  `tax` given. A base in another currency must be converted to euro first; the
-  plugin has no exchange rates.
+  `tax` given. A base in another currency is converted to euro first: amount ÷
+  БНБ's rate in force on the protocol's date (`lookup.py rate USD
+  <date>:<amount>`). Say the rate and the table's date. The AI Accounting
+  export already has the euro (column AI).
 - Numbers are written with 10 digits (`893` → `0000000893`).
 - The ordinary purchase of the same invoice (razhodi) is written for a foreign
-  supplier as header + statement only — the VAT side is this protocol. How
-  accountants choose дневник-покупки columns for foreign suppliers in general is
-  still being collected (`references/open-questions.md`, item 1).
+  supplier as header + statement only — the VAT side is this protocol, which is
+  also the law's baseline. Imports, invoices carrying another country's VAT and
+  foreign suppliers registered in Bulgaria are not settled yet
+  (`references/open-questions.md`, item 1).
 - Client data stays on the user's machine: do not upload sources or results.
 
+- **The other skills**:
+  - eik-check — only check the partners of a file;
+  - valuta — convert amounts between currencies;
+  - klienti — the clients worked with, and their Сметкоплан;
+  - obratna-vrazka — export the feedback for the developer;
+  - pomosht — the list of skills.
 ## References — read what the step needs, not all of them
 
 | when | read |
 |------|------|
 | grounds, credit, numbering, dates, version — almost every time | `references/protocol-grounds.md` |
+| what a diary column holds (sales к.13–к.16, purchases к.9–к.13) | `references/sales-diary.md`, `references/purchases-diary.md` |
+| the supplier's number (15 nines, EU VAT formats); accounts by group or currency | `references/general-truths.md` |
+| checking a supplier's number in VIES; an exchange rate | `references/online-checks.md` |
+| talking with the accountant: questions, the questionnaire, the hand-over, feedback | `references/interaction.md` |
+| what to flag before the hand-over | `references/unusual.md` |
 | a list that is not an AI Accounting export or a purchases JSON | `references/mapping-format.md` |
 | a protocol field's exact meaning (`supplier`, `invoice`, `force`…) | `references/json-format.md` |
 | reading or saving the client profile; the protocols settings | `references/profile-format.md` |

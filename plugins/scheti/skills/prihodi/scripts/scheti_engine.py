@@ -618,25 +618,30 @@ DEFAULT_NEGATIVE_DOC_TYPES = (3, 13, 23)
 # Sales — the дневник продажби category of a line → where it lands.
 # (base column, tax column, DDSVid, STTV code, label). Columns are the ledger's
 # к.N numbers, which are also the 1-based field positions of the Prod row.
-# Values are the DDSDiaryDefinitions seed (Sales/DDSDiaryDefinition.cs).
+# Columns and codes are the DDSDiaryDefinitions seed (Sales/DDSDiaryDefinition.cs).
+# The labels — shown in messages only, never written — follow the current ledger
+# headings (ППЗДДС, Приложение № 10; sales-diary.md).
 SALES_CATEGORIES = {
     "20":          (11, 12, 0, 0,  "облагаема доставка 20% (к.11/к.12)"),
     "9":           (17, 18, 5, 0,  "облагаема доставка 9% (к.17/к.18)"),
-    "0-export":    (19, 0, 3, 10,  "0% по глава трета — износ (к.19)"),
+    "0-export":    (19, 0, 3, 10,  "0% по глава трета — износ, международен транспорт (к.19)"),
     "vod":         (20, 0, 2, 8,   "ВОД на стоки (к.20)"),
     "0-art140":    (21, 0, 6, 10,  "0% по чл.140, 146, 173 (к.21)"),
-    "eu-services": (22, 0, 6, 10,  "услуги по чл.21, ал.3 и чл.22–24 в друга държава членка (к.22)"),
-    "art69":       (23, 0, 6, 10,  "дистанционни продажби по чл.69, ал.2 (к.23)"),
+    "eu-services": (22, 0, 6, 10,  "услуги по чл.21, ал.2 в друга държава членка (к.22)"),
+    "art69":       (23, 0, 6, 10,  "доставки по чл.69, ал.2, вкл. дистанционни продажби (к.23)"),
     "exempt":      (24, 0, 1, 0,   "освободени доставки (к.24)"),
     "triangular":  (25, 0, 6, 10,  "посредник в тристранна операция (к.25)"),
     "vop":         (13, 15, 4, 7,  "ВОП — самоначисляване (к.13/к.15)"),
-    "art82":       (14, 15, 4, 7,  "чл.82, ал.2–4 — самоначисляване (к.14/к.15)"),
-    "tax-16":      (0, 16, 4, 10,  "данък в други случаи (к.16)"),
+    "art82":       (14, 15, 4, 7,  "чл.82, ал.2–6 — самоначисляване (к.14/к.15)"),
+    "tax-16":      (0, 16, 4, 10,  "данък за лични нужди (к.16)"),
 }
+# No "transport" alias: by law international transport is к.19 (глава трета),
+# while the AI Accounting column AH writes к.21 — the caller names the column
+# (open-questions.md, item 7).
 SALES_CATEGORY_ALIASES = {
     "20%": "20", "9%": "9", "0": "0-export", "export": "0-export", "износ": "0-export",
     "вод": "vod", "ics": "vod", "140": "0-art140", "art140": "0-art140",
-    "transport": "0-art140", "21": "eu-services", "art21": "eu-services",
+    "21": "eu-services", "art21": "eu-services",
     "69": "art69", "освободени": "exempt", "освободена": "exempt",
     "тристранна": "triangular", "вoп": "vop", "вop": "vop", "вОП": "vop", "вОп": "vop",
     "none": "none", "no-diary": "none", "без": "none", "без дневник": "none",
@@ -683,9 +688,9 @@ PROTOCOL_GROUNDS = {
     "vop":            (13, 15, 6, 5, 3, "",   True,  "full", False,
                        "Вътреобщностно придобиване на стоки (чл.84 ЗДДС)"),
     "install":        (14, 15, 6, 5, 3, "",   True,  "full", False,
-                       "Монтаж/инсталиране на стоки от доставчик от ЕС (чл.82, ал.2, т.2)"),
+                       "Монтаж/инсталиране на стоки от доставчик от ЕС (чл.82, ал.2, т.2, отменена от 01.01.2026)"),
     "gas-electricity": (14, 15, 6, 5, 3, "",  True,  "full", False,
-                       "Природен газ, електроенергия (чл.82, ал.2, т.1)"),
+                       "Природен газ, електроенергия, топлинна енергия (чл.82, ал.2, т.1)"),
     "163a-01":        (14, 15, 6, 5, 3, "01", True,  "full", False,
                        "Обратно начисляване 163а - 01 (отпадъци)"),
     "163a-02":        (14, 15, 6, 5, 3, "02", True,  "full", False,
@@ -809,6 +814,8 @@ class BuildResult:
         self.summary = {}
         self.replaced_chars = {}
         self.version = HEADER_V3
+        self.sources = []        # per written document (seq 1, 2, …): its index in the input documents
+        self.not_written = {}    # input index → why it was left out without an error
 
     @property
     def errors(self):
@@ -1147,6 +1154,7 @@ def build_sales(data, profile=None, skip_invalid=False):
             result.skipped.append(label)
             continue
         seq += 1
+        result.sources.append(index)
         built["rows"] = [r.replace("{seq}", str(seq), 1) for r in built["rows"]]
         rows.extend(built["rows"])
         dup_keys.append((label, built["key"]))
@@ -1470,6 +1478,7 @@ def build_purchases(data, profile=None, skip_invalid=False):
             result.skipped.append(label)
             continue
         seq += 1
+        result.sources.append(index)
         rows.extend(r.replace("{seq}", str(seq), 1) for r in built["rows"])
         dup_keys.append((label, built["key"]))
         _add_purchase_stats(stats, built)
@@ -1927,8 +1936,10 @@ def build_protocols(data, profile=None, skip_invalid=False):
             continue
         if built.get("skip_bg"):
             stats["skipped_bulgarian"] += 1
+            result.not_written[index] = "български доставчик — без протокол"
             continue
         built["label"] = label
+        built["index"] = index
         built_docs.append(built)
 
     if any(b["k8a"] for b in built_docs) and not v3:
@@ -1950,6 +1961,7 @@ def build_protocols(data, profile=None, skip_invalid=False):
         built_docs = order
 
     rows = []
+    result.sources = [b["index"] for b in built_docs]
     for seq, b in enumerate(built_docs, start=1):
         rows.append(f"{seq}|{b['code']}|{b['number']}|{fmt_date(b['date'])}|{b['ident']}|"
                     f"{fmt_date(b['acc_date'])}|{b['folder']}|{b['name']}|")
@@ -2025,6 +2037,13 @@ def _protocol_document(ctx, doc, settings):
         ground_label = ground_key
         if not g[8]:
             ctx.warn(f"основание „{g[9]}“ не е проверено с приет от Счетоводство Плюс файл — потвърдете колоните")
+        # Messages only — the columns stay the web application's (open-questions.md, items 2 and 8).
+        if ground_key == "personal-use":
+            ctx.warn("по чл.113а ППЗДДС данъкът за лични нужди се посочва само в к.16, без основа; "
+                     "основанието записва к.11/к.12, както уеб приложението — попитайте счетоводителя")
+        if ground_key == "install" and date and date >= _dt.date(2026, 1, 1):
+            ctx.warn("чл.82, ал.2, т.2 ЗДДС (монтаж/инсталиране) е отменена от 01.01.2026 — "
+                     "попитайте счетоводителя как се третира тази доставка")
 
     credit = (doc.get("credit") or settings.get("credit") or default_credit or "full")
     credit = str(credit).strip().lower()

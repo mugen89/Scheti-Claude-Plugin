@@ -31,7 +31,8 @@ so you can keep notes in it.
 | `company.eik` | the client company's ЕИК — the file's `BULSTAT=` line (digits only are written; 9, 10 or 13 expected). Can come from the profile instead. |
 | `settings` | overrides the profile's settings for this file (see `profile-format.md`) |
 | `documents` | the documents, in the order they are written |
-| `source_rows`, `source_index` (in a document) | where it came from; only used in messages („№ 123 (документ 4, редове 5–7)“) |
+| `source_rows`, `source_index` (in a document) | where it came from: messages („№ 123 (документ 4, редове 5–7)“) and the review workbook's „Източник“ sheet |
+| `source` | what convert.py read: `file` (full path), `sheet`, `layout` or `mapping`, `header_row`, `first_row`, `last_row` — the review workbook shows those rows with the document each went into. Write it when you make the documents yourself from a table. |
 
 ## Values
 
@@ -70,7 +71,7 @@ so you can keep notes in it.
 | `tax_period` | no | used when `settings.accounting_date` is `tax_period` |
 | `accounting_date` | no | explicit счетоводна дата (wins over everything) |
 | `counterparty.name` | yes | client name |
-| `counterparty.vat` / `.eik` | no (warning) | the identifier written in the header row: `vat` (ДДС №, e.g. BG123456789, IT01234567897) when present, else `eik`. A source column holding either („ДДС № / ЕИК“) → map it to `vat` as it is. For purchases it also decides Bulgarian vs foreign (BG/digits = Bulgarian) |
+| `counterparty.vat` / `.eik` | no (warning) | the identifier written in the header row: `vat` (ДДС №, e.g. BG123456789, IT01234567897) when present, else `eik`. A source column holding either („ДДС № / ЕИК“) → map it to `vat` as it is. For purchases it also decides Bulgarian vs foreign (BG/digits = Bulgarian). Счетоводство Плюс finds the partner by this number: a partner outside the EU with none gets the client's substitute (fifteen nines + a suffix), a private person the number of „Физически лица“ (`general-truths.md` §4–5) |
 | `folder` | yes* | папка (номенклатура „Папки“) — *or `settings.folder` |
 | `receivable` | no | `{"account": "411", "sub": "AN"}` — overrides `settings.receivable` |
 | `operation` | yes* | `{code, name}` or just the code. *If missing: the operation of the line account with the biggest total, then `settings.operation`. The name goes to the VAT diary, max 30 characters. |

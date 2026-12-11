@@ -393,7 +393,8 @@ def apply(mapping, sheets):
     if zero_lines:
         notes.append(f"редове с нулеви суми (не са прехвърлени): {zero_lines}")
     data = {"format": E.FORMAT_DOCUMENTS, "kind": kind, "documents": docs,
-            "source": {"mapping": mapping.get("name") or "", "sheet": sheet.name}}
+            "source": {"mapping": mapping.get("name") or "", "sheet": sheet.name,
+                       "header_row": header_row or None, "first_row": first, "last_row": last}}
     if mapping.get("company"):
         data["company"] = mapping["company"]
     if mapping.get("settings"):

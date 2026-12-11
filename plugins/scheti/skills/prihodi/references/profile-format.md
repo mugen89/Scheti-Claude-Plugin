@@ -7,11 +7,21 @@ the user's working folder:
 
 ```
 scheti-clients/
-  201654603/
+  201654603/                      ← one folder per client ЕИК — clients never mix
     profile.json                  ← this file
     prihodi-ai.mapping.json       ← mappings for this client's sources (optional)
     razhodi-erp.mapping.json
+    history.jsonl                 ← every import file build.py wrote (clients.py)
+    smetkoplan.json               ← the client's Сметкоплан, when given (clients.py chart)
+    client.json                   ← the client's name, when no file gives it
+  _feedback/feedback.jsonl        ← the accountants' feedback (feedback.py)
+  _rates/                         ← БНБ's tables already fetched (lookup.py --cache)
 ```
+
+`clients.py list` shows every client in the folder, `clients.py show <ЕИК>`
+one client: the profile, the import files made, the accounts they booked, the
+Сметкоплан and the feedback. Keep the whole `scheti-clients` folder: it is the
+plugin's memory of the office's clients.
 
 `build.py` finds `scheti-clients/<ЕИК>/profile.json` by the ЕИК in the documents
 file (next to that file or in the current folder, or up to 3 folders above).

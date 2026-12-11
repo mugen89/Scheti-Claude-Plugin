@@ -20,9 +20,13 @@ Ask once per client and save the answers in the profile (`profile-format.md`):
 1. **ЕИК of the company** (the first line of the file). AI Accounting exports
    carry it in B1.
 2. **Receivable / payable**: 411 клиенти / 401 доставчици — or analytic ones (4111, 4011…)?
+   Accountants usually keep Bulgarian and foreign partners on different
+   accounts, and every foreign currency on its own (`general-truths.md` §1–2):
+   ask for each group and currency the client has.
 3. **Revenue / expense accounts** per kind of line (стоки 702, услуги 703,
-   продукция 701; външни услуги 602, материали 601, стоки 304…). An export that
-   already names the account per line (AI Accounting does) needs no question.
+   продукция 701; външни услуги 602, материали 601, стоки 304…), again per
+   group when the client splits them. An export that already names the account
+   per line (AI Accounting does) needs no question.
 4. **Folder** („папка“) and **operation codes** (Row 2's code and the diary's
    operation name, max 30 characters) — from the client's Счетоводство Плюс.
 5. **Cash**: the cash account (501) and the operation code of the cash payment.
@@ -60,13 +64,15 @@ The converters write:
 - the receivable (sales): sub `AN`, marker `$` (the marker is written when the
   receivable's sub is text — a numeric sub gets none);
 - the payable (purchases): sub `PN`, marker `$`;
-- a client / supplier kept in currency: the currency's code (`AV`, `PV`…) in
-  place of `AN` / `PN`, with the currency amount in the quantity slot;
+- a client / supplier kept in a foreign currency: the currency type `AV` / `PV`
+  in place of `AN` / `PN`, with the currency amount in the quantity slot;
 - revenue / expense accounts: the analytic code from the source (e.g. `1`,
   `Стоки`), no marker, the quantity when quantities are on.
 
 These are the web application's values; change them only when the accountant
-says the client's Счетоводство Плюс is set up differently.
+says the client's Счетоводство Плюс is set up differently. The letters are
+sub-account types, not codes: they matter only when the program creates the
+partner's sub-account, and their meaning is in `general-truths.md` §7.
 
 ## Document types („Вид документ“)
 
@@ -75,7 +81,7 @@ says the client's Счетоводство Плюс is set up differently.
 | 1 | Фактура | positive |
 | 2 | Дебитно известие | positive |
 | 3 | Кредитно известие | negative |
-| 4 / 5 | Регистър на стоки, изпратени / получени (чл.15) | |
+| 4 / 5 | Регистър на стоки, изпратени / получени при складиране до поискване (чл.15а) | |
 | 7 | Митнически документ | |
 | 9 | Протокол или друг документ за ДДС разчет | protocols |
 | 11 / 12 / 13 | Фактура / ДИ / КИ — касова отчетност | 13 negative |
@@ -88,6 +94,10 @@ says the client's Счетоводство Плюс is set up differently.
 
 „Negative“ = written with negative amounts whatever the sign in the source
 (sales: always; purchases: a positive credit note is turned, with a warning).
+
+Not every code fits every ledger: the codes each ledger accepts are in
+`sales-diary.md` §7 and `purchases-diary.md` §7. Codes 50 and 83–85 were
+temporary measures and ended on 31 December 2023.
 
 ## Folders and operation codes
 

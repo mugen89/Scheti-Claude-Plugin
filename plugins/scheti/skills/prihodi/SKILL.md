@@ -19,6 +19,10 @@ columns with the user, and checking the result.
 дневник продажби, колона, основа, ДДС). Scripts print their reports in
 Bulgarian; relay what matters, not the raw output.
 
+Every question is answered with да / не and carries your proposal; all
+questions go together, once; the hand-over always shows the accounts table.
+Read `references/interaction.md` once per conversation.
+
 ## Scripts
 
 All in `scripts/` next to this file — `<skill-dir>` below is this skill's base
@@ -33,6 +37,12 @@ skill folder.
 | `convert.py <file> [--mapping m.json] --out documents.json` | source → documents JSON; prints totals per diary column and every row it could not use |
 | `build.py documents.json --out <file>.txt` | documents → the import file; prints the report, reads the file back to check it |
 | `check_import.py <file>.txt [--documents] [--compare other.txt]` | explain or check any import file |
+| `lookup.py ids\|vat\|rate …` | partners' numbers: format and check digit offline, validity in VIES; БНБ's exchange rate for a day (`references/online-checks.md`) |
+| `review.py <file>.txt` | the review workbook of any import file — build.py writes it itself (`references/import-file.md`) |
+| `insights.py <file>.txt` | the accounts the file books and what is unusual — build.py prints them itself (`references/unusual.md`) |
+| `clients.py show <ЕИК>` | the client's records: profile, earlier import files and their accounts, Сметкоплан, feedback |
+| `questions.py write\|read …` | many questions as an Excel to fill in (`references/interaction.md` §3) |
+| `feedback.py add <entry>.json` | record the accountant's correction (`references/interaction.md` §7) |
 
 ## Workflow
 
@@ -57,24 +67,35 @@ per invoice, then continue at step 4.
 
 ### 2. The client
 
-Find the company ЕИК (from the export, the file name, or ask). Look for
-`scheti-clients/<ЕИК>/profile.json` in the user's working folder
-(`references/profile-format.md`). If it exists, use it and mention which
-settings it brings. If not, the accounts, folder, operation code and cash
-account must be agreed — see step 3.
+Find the company ЕИК (from the export, the file name, or ask). Run `clients.py show <ЕИК> --root "<work>/scheti-clients"` (`<work>`: the
+user's working folder). It shows the profile (`references/profile-format.md`),
+the earlier import files and the accounts they booked, the Сметкоплан and the
+feedback recorded for the client. Reuse what is settled and say so in one line.
+With no Сметкоплан, ask once whether the accountant can give it — `klienti`
+keeps it, and from then on every account is checked against it. For a long
+history, the sub-agent `scheti:client-keeper` gives a short brief
+(`references/interaction.md` §6, §8). Never take another client's settings
+unless the accountant names the client.
+If there is no profile, the accounts, folder, operation code and cash account
+must be agreed — see step 3.
 
 ### 3. Agree what is not in the source
 
-Collect every open question and ask **once**, each with a proposed answer
-(`references/accounts.md`):
+Collect every open question and ask **once**, each as a да / не question with a
+proposed answer (`references/accounts.md`; more than five — the questionnaire
+workbook, `references/interaction.md` §3):
 
-- receivable account (411 or analytic), revenue accounts per kind of line;
+- receivable account (411 or analytic), revenue accounts per kind of line —
+  and per counterparty group (Bulgaria, the EU, outside the EU) and per
+  currency, which accountants keep apart (`references/general-truths.md`);
 - the folder („папка“) and the operation code + name (≤30 characters, goes into the diary);
 - cash account and cash operation code, if any document is paid in cash;
 - accounting date: document date or the tax period;
+- the number of a customer outside the EU with no VAT number, and of private
+  persons („Физически лица“) — `references/general-truths.md` §4–5;
 - **diary columns** for lines that are not plainly 20% or 9% — read
   `references/sales-diary.md` and propose a column per group of lines with the
-  evidence („0% към DE…, сметка 703 → к.22 услуги по чл.21?“).
+  evidence („0% към DE…, сметка 703 → к.22 услуги по чл.21, ал.2?“).
 
 Do not guess silently. A wrong account or column imports without complaint and
 surfaces only in the VAT return.
@@ -93,7 +114,7 @@ the worst outcome. Fix the mapping and convert again until the totals agree.
 ### 5. Build
 
 ```
-python <skill-dir>/scripts/build.py "<work>/prodazhbi.documents.json" --out "<work>/prodazhbi_<period>.txt"
+python <skill-dir>/scripts/build.py "<work>/prodazhbi.documents.json" --out "<work>/prodazhbi_<period>.txt" --clients "<work>/scheti-clients"
 ```
 
 - **Errors**: the file is not written. Fix the cause (mapping, profile, a
@@ -102,20 +123,49 @@ python <skill-dir>/scripts/build.py "<work>/prodazhbi.documents.json" --out "<wo
 - **Warnings**: read each one; explain to the user those that matter (a VAT
   amount that is not 20% of the base, an accounting date outside the tax period,
   a duplicate document, a name over 30 characters cut).
+- **After the report** `build.py` prints:
+  - the accounts table („Сметки във файла“);
+  - „Необичайно“ (`references/unusual.md`).
 
-### 6. Hand over
+  It also writes the review workbook `<file>_pregled.xlsx` beside the `.txt`
+  (the client's rows, the file field by field with „%“ for an empty field, the
+  accounts), and records the file in the client's history.
 
-Tell the user, in Bulgarian and briefly: where the `.txt` is; how many documents
-(by type, how many in cash); the totals per дневник column — these are the
-numbers to check against the VAT return; every warning that needs their
-attention; anything decided by default that they should confirm.
+### 6. Review what is unusual
 
-### 7. Keep the decisions
+When the app offers the sub-agent `scheti:conversion-reviewer`, hand it the
+result. Give it the scripts and references folders (`<skill-dir>/scripts`,
+`<skill-dir>/references`), the documents JSON, the `.txt`, the source,
+`<work>/scheti-clients`, the ЕИК and the decisions already confirmed.
+Otherwise go through `references/unusual.md` yourself.
+
+Every item marked „потвърдете“ becomes a да / не question
+(`references/interaction.md` §4). Ask it with the hand-over, or before it when
+the answer may change the file. An answer „не“ means: correct the documents,
+the mapping or the profile, build again, and record the correction
+(`references/interaction.md` §7).
+
+### 7. Hand over
+
+Follow `references/interaction.md` §5, in Bulgarian and briefly:
+1. where the `.txt` and the review workbook `<file>_pregled.xlsx` are;
+2. how many documents (by type, how many in cash);
+3. the totals per дневник column — the numbers to check against the VAT return;
+4. **the accounts table** as `build.py` printed it („Сметки във файла“);
+5. what is unusual, as numbered да / не questions — or „Необичайно: нищо“;
+6. anything decided by default, to confirm;
+7. „Ако нещо не е наред — кажете кой документ и какво.“
+
+### 8. Keep the decisions
 
 With the user's agreement, save or update `scheti-clients/<ЕИК>/profile.json`
 and, for a non-AI source, the mapping (`scheti-clients/<ЕИК>/<name>.mapping.json`),
 with dated notes on the decisions (columns, accounts, exceptions). Next month the
 same file converts without questions.
+
+When the accountant says something is wrong — now or in a later conversation —
+ask what, the right treatment, why, and for whom it holds; fix it; record it
+with `feedback.py add` (`references/interaction.md` §7).
 
 ## Good to know
 
@@ -135,17 +185,37 @@ same file converts without questions.
 - To explain a file another program wrote, or compare it with the plugin's:
   `check_import.py --documents` / `--compare`; the layout is in
   `references/import-file.md`.
+- **Partners' numbers**:
+  - `lookup.py ids --documents <file>` checks every customer's number without
+    the internet: format, check digit, one number under two names.
+  - Customers in к.20 (ВОД), к.22 and к.25 need a VAT number valid in VIES. A
+    ВОД at 0% depends on it (ЗДДС чл.7). Offer `lookup.py vat`, and run it when
+    the user agrees.
+  - Report what comes back; never change a column because of it alone
+    (`references/online-checks.md`).
+- **Amounts in another currency**: euro = amount ÷ БНБ's rate in force on the
+  document date (`lookup.py rate`). Say the rate and the table's date.
 
+- **The other skills**:
+  - eik-check — only check the partners of a file;
+  - valuta — convert amounts between currencies;
+  - klienti — the clients worked with, and their Сметкоплан;
+  - obratna-vrazka — export the feedback for the developer;
+  - pomosht — the list of skills.
 ## References — read what the step needs, not all of them
 
 | when | read |
 |------|------|
 | writing a column mapping (not for AI Accounting exports) | `references/mapping-format.md` |
-| a line that is not plainly 20% or 9%, or a question about a diary column | `references/sales-diary.md` |
+| a line that is not plainly 20% or 9%; a question about a diary column, a document code or a period | `references/sales-diary.md` |
+| accounts by counterparty group or currency; a partner's number (15 nines, физически лица, EU VAT formats); cash or bank; sub-account letters | `references/general-truths.md` |
 | proposing accounts, folder, operation; document type codes | `references/accounts.md` |
 | reading or saving a client profile; what a setting means | `references/profile-format.md` |
 | writing the documents JSON yourself (PDFs, photos), or a field's exact meaning | `references/json-format.md` |
 | explaining an import file or a rejection | `references/import-file.md` |
+| checking a partner's number (VIES, finansi.bg, papagal.bg); an exchange rate | `references/online-checks.md` |
+| talking with the accountant: questions, the questionnaire, the hand-over, feedback | `references/interaction.md` |
+| what to flag before the hand-over | `references/unusual.md` |
 | the case touches something not settled yet | `references/open-questions.md` |
 
 You do not need the scripts' source. They are the web application's engine,

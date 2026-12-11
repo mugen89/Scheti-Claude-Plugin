@@ -59,6 +59,29 @@ Purchases (POK): 1 пълен ДК, 2 частичен ДК, 0 без ДК, 3 р
 обратно начисляване / смесено. STTV: sales 0, 8 (ВОД), 7, 10; purchases 0 or 9;
 protocols 5.
 
+## The review workbook
+
+Beside every file `build.py` writes `<file>_pregled.xlsx` (`review.py`), for the
+accountant to check the conversion:
+
+- **Преглед** — the file, the ledger totals, the warnings, what is unusual,
+  what was left out;
+- **Документи** — the file flattened: one row per document, its lines side by
+  side under the field names of the specification (Poreden_No_Doc1, VidDoc,
+  NoDoc … D'Smetka', ASubSm, PNomer, Value … DO_All · к.9 …). „%“ is an empty
+  field, as in the office's own working sheets; an empty cell is a field that
+  line does not have. A row „Общо“ sums the ledger columns;
+- **Сметки** — every account booked, with its side, documents, amount and the
+  partners' groups; then what is unusual (`unusual.md`);
+- **Източник** — the client's rows at their own rows and columns, each with
+  the document it went into; a row with data in no document is yellow, a
+  document not written red;
+- **Полета** — what each field means.
+
+The workbook is for reading: a correction goes into the documents, the
+mapping or the profile, and the file is built again. For a file another
+program wrote: `review.py <file>.txt`.
+
 ## Reading a rejected or unknown file
 
 Run `check_import.py <file>`: it reports the encoding (UTF-8 is the usual reason

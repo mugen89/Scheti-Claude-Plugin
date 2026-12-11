@@ -232,7 +232,7 @@ def ai_sales(sheet):
                      "иска курс за деня и не се попълва тук")
     data = {"format": E.FORMAT_DOCUMENTS, "kind": "sales", "company": {"eik": _client_eik(sheet)},
             "settings": {"negative_doc_types": [3]}, "documents": docs,
-            "source": {"layout": "ai-sales", "sheet": sheet.name}}
+            "source": {"layout": "ai-sales", "sheet": sheet.name, "first_row": FIRST_DATA_ROW}}
     return data, notes
 
 
@@ -358,7 +358,8 @@ def ai_purchases(sheet, foreign=False):
     settings = {"diary_rule": "ai", "uppercase_names": True, "foreign_header_only": bool(foreign)}
     data = {"format": E.FORMAT_DOCUMENTS, "kind": "purchases", "company": {"eik": _client_eik(sheet)},
             "settings": settings, "documents": docs,
-            "source": {"layout": "ai-foreign" if foreign else "ai-purchases", "sheet": sheet.name}}
+            "source": {"layout": "ai-foreign" if foreign else "ai-purchases", "sheet": sheet.name,
+                       "first_row": FIRST_DATA_ROW}}
     return data, notes
 
 

@@ -1,7 +1,7 @@
 {
   "name": "scheti",
-  "version": "0.1.0",
-  "description": "Продажби, покупки и протоколи за самоначисляване от Excel, CSV, TXT и експорти на други програми (вкл. AI Accounting) → файл за импорт в Счетоводство Плюс (BMScety V3.0, Windows-1251), с дневник продажби и дневник покупки. Skills: prihodi, razhodi, protokoli.",
+  "version": "0.2.0",
+  "description": "Продажби, покупки и протоколи за самоначисляване от Excel, CSV, TXT и експорти на други програми (вкл. AI Accounting) → файл за импорт в Счетоводство Плюс (BMScety V3.0, Windows-1251), с дневник продажби и дневник покупки, преглед в Excel, проверка на контрагенти, валута и памет за клиентите. Skills: prihodi, razhodi, protokoli, eik-check, valuta, klienti, obratna-vrazka, pomosht.",
   "author": {
     "name": "mugen89",
     "url": "https://github.com/mugen89"

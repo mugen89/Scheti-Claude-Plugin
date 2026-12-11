@@ -167,6 +167,9 @@ def main(argv=None):
 def finish(args, data, notes, how):
     if args.company_eik:
         data["company"] = {"eik": args.company_eik}
+    if not args.input.lower().endswith(".json"):
+        # where the rows came from: build.py's review workbook shows them beside the documents
+        data.setdefault("source", {})["file"] = os.path.abspath(args.input)
     out = args.out or os.path.splitext(os.path.abspath(args.input))[0] + ".documents.json"
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
