@@ -126,16 +126,36 @@ import, and two partners never share one.
 - **Outside the EU**, when the partner has no VAT number in Bulgaria or the EU:
   - НАП's code is fifteen nines, `999999999999999` (ППЗДДС, Приложение № 12).
   - All such partners would then share one number, and so one sub-account. The
-    office therefore adds a short suffix per partner, for example
-    `999999999999999-0082` or `999999999999999Anthr`. Fifteen nines leave 5
-    characters for the suffix.
-  - The suffix must be the same in every import, or the program opens a new
-    sub-account for the partner. Before giving a partner a suffix, look in the
-    profile notes. Record a new one there, for example „2026-12-11 Anthropic
-    PBC (САЩ) → 999999999999999Anthr“.
-  - Two points are open (`open-questions.md`): the suffix pattern the office
-    uses, and what Счетоводство Плюс writes into НАП's ledger file for a
-    suffixed number.
+    office therefore adds a suffix per partner. The whole number goes into the
+    ledger and to НАП (the office, 13.12.2026).
+  - The scheme is the client's: ask it once and keep it in the profile notes.
+    Seen so far: the first five letters of the name, upper case, without
+    spaces (`999999999999999ANTHR` for Anthropic PBC); a running number after a hyphen
+    (`999999999999999-0082` — 20 characters, the field's limit).
+  - **The numbers themselves come from Счетоводство Плюс, every time.** Its
+    report „Асоциирани ИН по ЗДДС към подсметки“ (exported as .XLS: account,
+    sub-account, its name, ИН по ЗДДС, partner) lists the number on each
+    sub-account. When a file has partners outside the EU without a VAT number,
+    ask the user for the current export of that report before giving any of
+    them a number. Never take numbers from the profile, the history or an
+    earlier conversation: the accountants open partners by hand between
+    imports, so a number remembered from last month may be someone else's by
+    now. The import then books on that partner's sub-account, overwrites it,
+    or the program refuses it (the user, 14.12.2026).
+  - Look each partner up by name on its account in the report (the suppliers'
+    account for abroad, e.g. 4012; the customers', e.g. 4112). Names differ a
+    little between the client's file and the program: a missing space, the
+    legal form, a shortened name. The program finds the partner by the number
+    and only reports the different name, so the number leads. Show every
+    match for the user to confirm; never pick one quietly — two partners can
+    share most of a name (an „… Inc.“ and a „… GmbH“).
+  - A partner missing from the report gets the next number of the client's
+    scheme, worked out from that report: the running number after the highest
+    one in it (the office does not fill the gaps), or the five letters checked
+    against the numbers already there. Show the new numbers to the user before
+    building.
+  - A partner keeps one number on every account: the same as a supplier and
+    as a customer.
   - The engine treats any number that starts with the nines as foreign:
     purchases get the header only, and protocols are issued.
 
@@ -143,7 +163,8 @@ import, and two partners never share one.
 
 - a partner whose number changes between documents or imports;
 - two partners with one number;
-- a partner outside the EU with bare nines and no suffix — ask for its suffix.
+- a partner outside the EU with bare nines and no suffix — ask for the current
+  associates report and take its number from there.
 
 ## 5. Individuals (физически лица)
 
@@ -227,7 +248,16 @@ in the client's chart of accounts.
   - Not found: it creates one named after the partner (Kontr_Name), of the type
     the letters in ASubSm give, under the partner's number.
 
-  So the type letters matter only when a sub-account is created.
+  So the type letters matter only when a sub-account is created. That is how
+  the accountants keep a партида per partner on an account (411, 401, 4011…):
+  the import finds the partner's партида by the number, or opens a new one.
+  The report „Асоциирани ИН по ЗДДС към подсметки“ shows what the import will
+  find. A partner opened twice under one number has two sub-accounts; the
+  import books on the first.
+- **The rule of thumb** (the office, 14.12.2026): a partner's sub-account has
+  the type of its main account — the type the account's партиди are kept in.
+  The type belongs to the account, not to the partner: know it once per account
+  of the client (the profile), and every new partner on that account gets it.
 - **ASubSm**: a number above 0 is an existing sub-account's code. Otherwise it
   holds the type letters, optionally followed by a unit of measure (up to 6
   letters). It is ignored when the account has no sub-accounts.
@@ -283,6 +313,13 @@ in both ledgers, but a protocols file holds only протоколи.
 - In the file itself, the other kind's accounts are the sign: an expense
   account, a supplier account or 4531 in a sales file; a revenue account, a
   customer account or 4532 in a purchases file (`insights.py` U-02).
+- **One file per case, too.** From one client file the office makes several
+  imports — Bulgarian purchases, foreign purchases (header only), протоколи —
+  and keeps them apart. Each is quick to check, and a wrong import is taken
+  back by the range of its document IDs: the administrator deletes everything
+  between a first and a last ID in the client's database. A file that mixes
+  cases cannot be taken back without the others (the user, 14.12.2026). A
+  source with Bulgarian and foreign suppliers becomes two purchase files.
 
 **Check**: every document of the file is of the file's kind. One that is not
 is irregular: ask before writing it.

@@ -4,8 +4,17 @@
     python build.py documents.json --out prodazhbi.txt
     python build.py documents.json --profile scheti-clients/201654603/profile.json --out f.txt
     python build.py documents.json --check            # report only, no file
+    python build.py protokoli.documents.json --last-protocol 0000001311 --out p.txt
 
 The kind (sales / purchases / protocols) is the file's "kind" (or --kind).
+
+Protocols need --last-protocol: the client's last protocol number in
+Счетоводство Плюс, asked of the accountant for every file. The protocols are
+numbered on from it, with no gap; a number in the documents is written over
+(with a note), and one kept in the profile is not used (the user, 14.12.2026:
+accountants make protocols by hand between imports, so a remembered number
+leaves a gap or a repeat). An earlier_date kept in the profile is not used
+either: its dates belong to one month.
 Settings come from: built-in defaults ← the client profile ← the file's
 "settings" ← each document's own fields. With no --profile, the profile of the
 file's company ЕИК is used when scheti-clients/<ЕИК>/profile.json exists (next to
@@ -65,6 +74,70 @@ def find_profile(data, documents_path):
     return None
 
 
+def take_last_protocol(data, profile, value):
+    """Number the protocols on from --last-protocol, the number the accountant
+    gave for this file. Returns (profile, notes); raises E.InputError without it."""
+    value = (value or "").strip()
+    if not value:
+        raise E.InputError(
+            "липсва последният номер на протокол (--last-protocol). Попитайте счетоводителя кой е "
+            "последният протокол на клиента в Счетоводство Плюс — за всеки файл: номерата трябва да са "
+            "поредни, а между два файла може да има протоколи, направени на ръка. Ако клиентът няма "
+            "протоколи досега: --last-protocol 0")
+    if not value[-1].isdigit():
+        raise E.InputError(f"--last-protocol „{value}“: номерът трябва да завършва с цифри")
+    notes = []
+    settings = data.get("settings")
+    if not isinstance(settings, dict):
+        settings = data["settings"] = {}
+    numbering = dict(settings.get("numbering") or {})
+    before = str(numbering.get("last_used") or "").strip()
+    if before and E.normalize_protocol_number(before) != E.normalize_protocol_number(value):
+        notes.append(f"последният номер в документите ({before}) е заменен с дадения сега ({value})")
+    numbering["last_used"] = value
+    settings["numbering"] = numbering
+    kept = (((profile or {}).get("protocols") or {}).get("numbering") or {})
+    if str(kept.get("last_used") or "").strip():
+        notes.append(f"профилът пази последен номер на протокол ({kept['last_used']}) — не се ползва, номерът "
+                     f"се пита за всеки файл; махнете го от профила")
+        profile = json.loads(json.dumps(profile))
+        profile["protocols"]["numbering"].pop("last_used", None)
+    if ((profile or {}).get("protocols") or {}).get("earlier_date"):
+        # Its dates are the month's: kept in the profile they would move next month's protocols wrongly.
+        notes.append("профилът пази earlier_date — не се ползва: датите са на месеца и се дават в настройките "
+                     "на файла; махнете го от профила")
+        profile = json.loads(json.dumps(profile))
+        profile["protocols"].pop("earlier_date", None)
+    return profile, notes
+
+
+def numbering_lines(data, result, last, notes, by_date=False):
+    """The numbers written, and what took their place."""
+    notes = list(notes)
+    lines = []
+    if result.data:
+        parsed = E.read_import_file(result.data)
+        if parsed.get("protocol_numbers"):
+            first, final = parsed["protocol_numbers"]
+            lines.append(f"Номера на протоколите: {first} – {final} (след последния в Счетоводство Плюс: "
+                         f"{E.normalize_protocol_number(last)})")
+        documents = data.get("documents") or []
+        changed = 0
+        for pos, index in enumerate(result.sources or []):
+            own = str((documents[index] if index < len(documents) else {}).get("number") or "").strip()
+            if own and pos < len(parsed["documents"]) and \
+                    E.normalize_protocol_number(own) != parsed["documents"][pos]["header"]["number"]:
+                changed += 1
+        if changed:
+            notes.append(f"{changed} протокол{'а' if changed != 1 else ''} с друг номер в документите — "
+                         f"записани са поредните номера")
+        notes.extend(parsed.get("remarks") or [])
+        if not by_date and any(r.startswith("номерата не следват датите") for r in parsed.get("remarks") or []):
+            notes.append('номерирайте по дата: "numbering": {"by_date": true} в настройките')
+    lines.extend(f"  ! {n}" for n in notes)
+    return lines
+
+
 def load_json(path, what):
     try:
         with open(path, encoding="utf-8-sig") as f:
@@ -101,6 +174,8 @@ def main(argv=None):
     ap.add_argument("--source", help="the client's file, when it is no longer where convert.py read it")
     ap.add_argument("--clients", help="the scheti-clients folder (default: one found beside the documents)")
     ap.add_argument("--no-record", action="store_true", help="do not record the file in the client's history")
+    ap.add_argument("--last-protocol", help="protocols: the client's last protocol number in Счетоводство Плюс — "
+                                            "ask the accountant for every file (0: none yet)")
     args = ap.parse_args(argv)
 
     data = load_json(args.documents, "документи")
@@ -118,6 +193,13 @@ def main(argv=None):
         profile_path = find_profile(data, args.documents)
     if profile_path:
         profile = load_json(profile_path, "профил")
+    numbering_notes = []
+    if kind == "protocols":
+        try:
+            profile, numbering_notes = take_last_protocol(data, profile, args.last_protocol)
+        except E.InputError as e:
+            print(f"Грешка: {e}")
+            return 2
 
     try:
         result = E.build(kind, data, profile=profile, skip_invalid=args.skip_invalid)
@@ -132,6 +214,11 @@ def main(argv=None):
         with open(out, "wb") as f:
             f.write(result.data)
     print(E.report(result, out))
+    if kind == "protocols":
+        by_date = bool((E.merged_settings("protocols", profile, data.get("settings")).get("numbering") or {})
+                       .get("by_date"))
+        for line in numbering_lines(data, result, args.last_protocol, numbering_notes, by_date):
+            print(line)
     print(f"Плъгин scheti {E.plugin_version()}")
     if profile_path:
         print(f"Профил на клиента: {profile_path}")

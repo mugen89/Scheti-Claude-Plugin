@@ -74,7 +74,7 @@ so you can keep notes in it.
 | `counterparty.vat` / `.eik` | no (warning) | the identifier written in the header row: `vat` (ДДС №, e.g. BG123456789, IT01234567897) when present, else `eik`. A source column holding either („ДДС № / ЕИК“) → map it to `vat` as it is. For purchases it also decides Bulgarian vs foreign (BG/digits = Bulgarian). Счетоводство Плюс finds the partner by this number: a partner outside the EU with none gets the client's substitute (fifteen nines + a suffix), a private person the number of „Физически лица“ (`general-truths.md` §4–5) |
 | `folder` | yes* | папка (номенклатура „Папки“) — *or `settings.folder` |
 | `receivable` | no | `{"account": "411", "sub": "AN"}` — overrides `settings.receivable` |
-| `operation` | yes* | `{code, name}` or just the code. *If missing: the operation of the line account with the biggest total, then `settings.operation`. The name goes to the VAT diary, max 30 characters. |
+| `operation` | yes* | `{code, name}`, just the code, or just `{name}` (the code then comes from the lines or the settings). *If missing: the operation of the line account with the biggest total, then `settings.operation`. The code is from the program's list (`operation-codes.md`); the name is the diary text (к.8, max 30 characters) — it goes to НАП, so a short description of the document beats the code's name. |
 | `cash` | no | `true` (account and code from `settings.cash`) or `{"account": "501", "operation_code": "20"}` → the cash-payment statement (статия 2) |
 | `currency` | no | `{"code": "USD", "amount": 1234.5}` — written on the receivable only when `settings.receivable_currency_code` is set |
 | `comment` | no | the STTV comment (max 255 characters) |
@@ -125,25 +125,25 @@ amounts is written negative (warning). A foreign supplier — not Bulgarian by i
 
 ```json
 {
-  "number": "893", "date": "16.07.2026",
-  "supplier": {"name": "QCS - Quick Cargo Service s.r.o.", "vat": "SK2121748200"},
-  "base": 335, "vat_rate": 20,
+  "date": "04.11.2026",
+  "supplier": {"name": "Example Software GmbH", "vat": "DE123456789"},
+  "base": 250, "vat_rate": 20,
   "ground": "services", "credit": "full",
-  "comment": "ф. 420112601197"
+  "invoice": {"number": "INV-2026-0042"}
 }
 ```
 
 | field | meaning |
 |-------|---------|
-| `number` | protocol number (written with 10 digits: `0000000893`); not needed with `settings.numbering.last_used` |
-| `date` | protocol date; `accounting_date` defaults to it |
+| `number` | protocol number (written with 10 digits: `0000000893`). `build.py` numbers the protocols on from `--last-protocol`, the client's last number, asked for every file, and writes over this one (with a note) |
+| `date` | protocol date — never before the invoice's (`invoice.date`; `build.py` stops it); `settings.earlier_date` may move it (`protocol-grounds.md`); `accounting_date` defaults to it |
 | `supplier` | `{name, vat}` — the foreign supplier (ДДС № required) |
 | `base` | данъчна основа — the document amount |
 | `tax` / `vat_rate` | the tax, or the rate to compute it (`settings.vat_rate`, default 20) |
 | `ground` | основание: `services`, `vop`, `install`, `gas-electricity`, `163a-01`, `163a-02`, `personal-use` (`protocol-grounds.md`) |
 | `credit` | право на данъчен кредит: `full` (default), `partial`, `none`, `absent` (no дневник-покупки row) |
 | `comment` or `invoice` | STTV comment; or `{"number": "...", "date": "..."}` → „ф. <number>“ |
-| `operation` | `{code, name_sales, name_purchases}` — default 459 „Самоначислен ДДС“ |
+| `operation` | `{code, name_sales, name_purchases}`, `{name}` for both diaries, or the code alone — default 459 „Самоначислен ДДС“. The names are the diary texts (к.8, max 30 characters, they go to НАП): a short description such as „ДДС чл.82 - AI Anthropic“ (`operation-codes.md` §3) |
 | `folder`, `doc_type` (default 9), `different_base`, `force` | `force: true` keeps a Bulgarian supplier, normally skipped |
 
 ## Where a value comes from

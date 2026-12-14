@@ -47,9 +47,31 @@ no к.8а slot). к.9 = sum of the bases (к.22–к.25 excluded), к.10 = sum o
 ДДС вид | T or empty | к.8а | (empty) | к.9 без право на ДК (основа + ДДС) |
 к.10 / к.11 пълен ДК основа / ДДС | к.12 / к.13 частичен ДК основа / ДДС | …
 
-**STTV**: seq | 1 | STTV | the diary's вид код | comment (≤255).
+**STTV**: seq | 1 | STTV | вид статия (the kind of statement) | comment
+(≤255). The import specification's codes: 0 обикновена, 1 преоценка,
+2 служебен приход, 3 служебна валутна разлика, 4 приключване на ДДС,
+5 протокол с ДДС, 6 анулиране на документ, 7 ВОП, 8 ВОД, 9 с дневник покупки,
+10 с дневник продажби, 11 отложен данъчен кредит. Only together
+with a diary row (Prod or POK): its code makes Счетоводство Плюс create a
+diary row, so an STTV row on a document outside the diary gives it an empty
+one. A document meant to have an empty or zero diary row (rare) gets that
+diary row itself; the STTV row then goes with it. A document outside the
+diary has no STTV row, and its comment is not written (`build.py` warns).
+`check_import.py` flags an STTV row without a diary row.
+
+The comment: the converters remove `|`, write line breaks as spaces and cut
+it at 255 characters. Leave quotes out — they can confuse the reading of the
+file (`build.py` warns, the office, 14.12.2026). For a протокол the office
+writes the invoice's number, „ф. <номер>“ — the protocols' default.
 
 A протокол за самоначисляване is the one document with both a Prod and a POK row.
+Its number is the client's own series: consecutive, with no gap, on from the
+last protocol in Счетоводство Плюс. Accountants also make protocols by hand,
+so the last number is asked for every file (`build.py --last-protocol`) and
+never kept (the user, 14.12.2026). Счетоводство Плюс lists the protocols by
+date, so the numbers follow the dates; a protocol is never dated before its
+document. `check_import.py` names the gaps, the repeats and the numbers out of
+date order in a protocols file, and the number that must come before it.
 
 ## ДДС вид codes written by the converters
 
@@ -86,6 +108,11 @@ program wrote: `review.py <file>.txt`.
 
 Run `check_import.py <file>`: it reports the encoding (UTF-8 is the usual reason
 for unreadable Cyrillic), unbalanced statements, rows that do not split into
-5-field blocks, the missing closing `0`, and the diary totals. With `--compare`
+5-field blocks, the missing closing `0`, and the diary totals.
+
+Счетоводство Плюс stopping at the **last** statement with „Прекратен поради
+грешка“ and no reason is the missing closing `0`, not that statement: the
+accountants lost time changing its партида, operation and account before
+finding it. A file made or edited by hand: check it before the import. With `--compare`
 it shows the first lines where two files differ — useful against a file the web
 application wrote for the same source.

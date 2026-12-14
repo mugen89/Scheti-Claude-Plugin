@@ -724,7 +724,6 @@ DEFAULT_SETTINGS = {
         "currency_marker": None,
         "currency_with_quantities": False,
         "diary_rule": "vba",
-        "out_of_diary_sttv": False,
         "uppercase_names": True,
         "equalize": True,
         "folder": None,
@@ -965,13 +964,43 @@ def _operation(ctx, doc, settings, lines_ops=None, need_name=True, what="опе�
         if name is None or norm(name) is None:
             name = so.get("name")
     if code is None or (not isinstance(code, (int, float)) and norm(code) is None):
-        ctx.error(f"липсва код на {what} (номенклатурата „Счетоводни операции“ на клиента)")
+        ctx.error(f"липсва код на {what} (от „Счетоводни операции“ на програмата — обикновено първите три "
+                  f"цифри на сметката)")
     if need_name and norm(name) is None:
-        ctx.error(f"липсва наименование на {what} (излиза в дневника, до 30 символа)")
+        ctx.error(f"липсва наименованието на {what} — текстът в дневника (к.8, до 30 символа, отива в НАП)")
     nm = norm(one_line(name)) or ""
-    if len(pipe_safe(nm)) > 30:
-        ctx.warn(f"наименованието на операцията „{nm}“ е над 30 символа — съкратено до „{pipe_safe(nm)[:30]}“")
+    _warn_diary_text(ctx, nm)
     return code, nm
+
+
+def _op_dict(op):
+    """An operation as given: {code, name…}, or the code alone."""
+    if isinstance(op, (str, int, float)) and not isinstance(op, bool):
+        return {"code": op}
+    return op if isinstance(op, dict) else {}
+
+
+def _warn_diary_text(ctx, text, which=""):
+    """The diary text (к.8) is cut to 30 characters in the file: say so."""
+    safe = pipe_safe(norm(one_line(text)) or "")
+    if len(safe) > 30:
+        ctx.warn(f"текстът в дневника{which} „{safe}“ е над 30 символа — съкратен до „{safe[:30]}“")
+
+
+COMMENT_QUOTES = '"„“”'
+
+
+def _warn_comment(ctx, text):
+    """The comment (STTV) is written with „|“ removed, line breaks as spaces and at most
+    255 characters. Quotes stay, but are best left out: the office has seen them confuse
+    the reading of the file (the user, 14.12.2026)."""
+    s = norm(one_line(text)) if text is not None else None
+    if not s:
+        return
+    if any(q in s for q in COMMENT_QUOTES):
+        ctx.warn(f"коментарът „{pipe_safe(s)[:60]}“ съдържа кавички — по-добре без тях (може да объркат четенето на файла)")
+    if len(pipe_safe(s)) > 255:
+        ctx.warn("коментарът е над 255 символа — съкратен до 255")
 
 
 def _cash(ctx, doc, settings):
@@ -1335,6 +1364,7 @@ def _sales_document(ctx, doc, settings):
         slots, prod_cols, meta = _sales_prod_slots(sums, sign, marker, signed(sum_net))
         diff = "T" if doc.get("different_base") else "F"
         out.append(f"{{seq}}|1|Prod|{cap_operation_name(op_name)}|{meta['ddsvid']}|{diff}||" + "|".join(slots) + "|")
+        _warn_comment(ctx, doc.get("comment"))
         out.append(f"{{seq}}|1|STTV|{meta['sttv']}|{sanitize_comment(doc.get('comment'))}")
     elif norm(doc.get("comment")):
         ctx.warn("документ без дневник — коментарът (STTV) не се записва")
@@ -1462,6 +1492,9 @@ def build_purchases(data, profile=None, skip_invalid=False):
     result = BuildResult("purchases")
     settings = merged_settings("purchases", profile, data.get("settings"))
     bulstat = _company_bulstat(result, data, profile)
+    if settings.get("out_of_diary_sttv"):
+        result.issues.append(Issue("warning", "файл", "„out_of_diary_sttv“ не се прилага: ред STTV се пише само с "
+                                   "ред в дневника — без него Счетоводство Плюс създава празен ред в дневника"))
     rows, dup_keys = [], []
     seq = 0
     stats = _new_purchase_stats()
@@ -1624,15 +1657,21 @@ def _purchase_document(ctx, doc, settings):
 
     out = [row1, row2]
     pok = None
+    sttv_written = False
     if not header_only:
-        emit_sttv = resolved["emit_pok"] or bool(settings.get("out_of_diary_sttv"))
+        # The STTV row goes only with a diary row: its code makes Счетоводство Плюс create a
+        # diary row, so a document outside the diary would get an empty one (the user,
+        # 14.12.2026). The licensed module writes it — a deliberate difference.
+        emit_sttv = resolved["emit_pok"]
         if resolved["emit_pok"]:
             pok = build_pok_fields(op_name, resolved["ddsvid"], resolved["diff"], resolved["k8a"],
                                    resolved["nocredit"], resolved["full_net"], resolved["full_vat"],
                                    resolved["part_net"], resolved["part_vat"])
             out.append("{seq}|" + "|".join(pok[1:]) + "|")
         if emit_sttv:
+            _warn_comment(ctx, doc.get("comment"))
             out.append(f"{{seq}}|1|STTV|{resolved['sttv']}|{sanitize_comment(doc.get('comment'))}")
+            sttv_written = True
         if cash:
             cash_acc, _cash_sub, cash_op = cash
             gross_s = fmt_amount_r(sum_gross)
@@ -1640,6 +1679,8 @@ def _purchase_document(ctx, doc, settings):
             out.append(f"{{seq}}|2|{int_code(cash_op)}|D{pay_acc}|PN|$|{gross_s}|{qty}|K{cash_acc}|||{gross_s}||")
     elif doc.get("cash"):
         ctx.warn("чуждестранен доставчик — записват се само ред 1 и ред 2 (без плащане в брой)")
+    if not sttv_written and norm(doc.get("comment")):
+        ctx.warn("документ без дневник — коментарът (STTV) не се записва")
     return {
         "rows": out, "key": (code, number.upper(), normalize_id(ident) or name.upper()),
         "code": code, "header_only": header_only, "cash": bool(cash) and not header_only,
@@ -1920,11 +1961,12 @@ def build_protocols(data, profile=None, skip_invalid=False):
     built_docs = []
     stats = {"documents": 0, "skipped_bulgarian": 0, "base": ZERO, "tax": ZERO,
              "prod": {}, "pok": {}, "no_pok": 0, "by_ground": {}}
+    earlier = _earlier_rule(result, settings)
     for index, doc in enumerate(data.get("documents") or []):
         label = DocLabel.of(index, doc)
         ctx = _Ctx(result, label)
         try:
-            built = _protocol_document(ctx, doc, settings)
+            built = _protocol_document(ctx, doc, settings, earlier)
         except _DocErrors:
             built = None
         if ctx.errors:
@@ -1941,6 +1983,19 @@ def build_protocols(data, profile=None, skip_invalid=False):
         built["label"] = label
         built["index"] = index
         built_docs.append(built)
+
+    moved = [b for b in built_docs if b.get("moved_from")]
+    if moved:
+        result.issues.append(Issue("warning", "файл",
+                                   f"протоколи с дата преди {fmt_date(earlier[0])}: {len(moved)} — записани с дата "
+                                   f"{fmt_date(earlier[1])} (earlier_date)"))
+    other = [b for b in built_docs if b.get("invoice_date") and
+             (b["date"].year, b["date"].month) != (b["invoice_date"].year, b["invoice_date"].month)]
+    if other:
+        shown = ", ".join(str(b["label"]) for b in other[:6]) + (f" и още {len(other) - 6}" if len(other) > 6 else "")
+        result.issues.append(Issue("warning", "файл",
+                                   f"протоколи в друг месец от фактурата си: {len(other)} ({shown}) — по-добре в "
+                                   f"същия период като документа; потвърдете"))
 
     if any(b["k8a"] for b in built_docs) and not v3:
         v3 = True
@@ -2009,10 +2064,53 @@ def _split_last_number(raw):
     return s[:i], int(s[i:]), len(s) - i
 
 
-def _protocol_document(ctx, doc, settings):
+def _earlier_rule(result, settings):
+    """settings.earlier_date {"before", "date"}: a protocol dated before `before`
+    gets `date`. The office's rule of thumb (the user, 14.12.2026): in a month's
+    file, the protocols for an earlier month's invoices get the last day of the
+    previous month, so that the numbers follow the dates — Счетоводство Плюс
+    lists the protocols by date. A plugin setting; the web forms have none."""
+    rule = settings.get("earlier_date")
+    if not rule:
+        return None
+    before = to = None
+    if isinstance(rule, dict):
+        try:
+            before = to_date(rule.get("before"), "earlier_date.before")
+            to = to_date(rule.get("date"), "earlier_date.date")
+        except InputError as e:
+            result.issues.append(Issue("error", "файл", str(e)))
+            return None
+    if not before or not to:
+        result.issues.append(Issue("error", "файл",
+                                   'earlier_date: нужни са „before“ (първият ден на периода) и „date“ (датата за '
+                                   'протоколите преди него), например {"before": "01.12.2026", "date": "30.11.2026"}'))
+        return None
+    return before, to
+
+
+def _invoice_date(doc):
+    """The invoice's date, when the protocol names it and it reads as a date."""
+    inv = doc.get("invoice")
+    if not isinstance(inv, dict) or not inv.get("date"):
+        return None
+    try:
+        return to_date(inv.get("date"), "дата на фактурата")
+    except InputError:
+        return None
+
+
+def _protocol_document(ctx, doc, settings, earlier=None):
     number = _text(ctx, doc.get("number"), "номер на протокола", required=not (settings.get("numbering") or {}).get("last_used"), greek=True)
     number = normalize_protocol_number(number)
     date = ctx.date(doc.get("date"), "дата на протокола", required=True)
+    moved_from = None
+    if date and earlier and date < earlier[0]:
+        moved_from, date = date, earlier[1]
+    invoice_date = _invoice_date(doc)
+    if date and invoice_date and date < invoice_date:
+        ctx.error(f"датата на протокола ({fmt_date(date)}) е преди датата на фактурата ({fmt_date(invoice_date)}) — "
+                  f"протокол не може да е с дата преди документа")
     name, ident, cp = _counterparty(ctx, doc, "доставчик", key="supplier" if "supplier" in doc else "counterparty")
     if not ident:
         ctx.error("липсва ДДС номер на чуждестранния доставчик (ред 1 на протокола е за доставчика)")
@@ -2065,17 +2163,19 @@ def _protocol_document(ctx, doc, settings):
     elif rate is not None and base != 0 and abs(round2(base * rate / 100) - tax) > CENT:
         ctx.warn(f"данъкът {tax} не е {rate}% от основата {base}")
 
-    op = doc.get("operation") or {}
-    sop = settings.get("operation") or {}
+    op, sop = _op_dict(doc.get("operation")), _op_dict(settings.get("operation"))
     op_code = op.get("code") if op.get("code") is not None else sop.get("code")
     name_sales = op.get("name_sales") or op.get("name") or sop.get("name_sales") or sop.get("name")
     name_purchases = op.get("name_purchases") or op.get("name") or sop.get("name_purchases") or sop.get("name")
     if op_code is None or norm(str(op_code)) is None:
         ctx.error("липсва код на операцията (обикновено 459 „Самоначислен ДДС“)")
     if norm(name_sales) is None:
-        ctx.error("липсва наименование на операцията за дневник продажби")
+        ctx.error("липсва наименованието на операцията за дневник продажби (текстът в к.8)")
     if emit_pok and norm(name_purchases) is None:
-        ctx.error("липсва наименование на операцията за дневник покупки")
+        ctx.error("липсва наименованието на операцията за дневник покупки (текстът в к.8)")
+    _warn_diary_text(ctx, name_sales, " продажби")
+    if emit_pok and norm(name_purchases) != norm(name_sales):
+        _warn_diary_text(ctx, name_purchases, " покупки")
     acc_date = ctx.date(doc.get("accounting_date") or settings.get("accounting_date"), "счетоводна дата") or date
     if date and acc_date < date:
         ctx.warn("счетоводната дата е преди датата на протокола")
@@ -2112,6 +2212,7 @@ def _protocol_document(ctx, doc, settings):
                 d = ctx.date(inv.get("date"), "дата на фактурата")
                 if d:
                     comment += " от " + fmt_date(d)
+    _warn_comment(ctx, comment)
     return {
         "code": code, "number": pipe_safe(number), "date": date, "acc_date": acc_date,
         "ident": pipe_safe(ident), "name": name, "folder": folder,
@@ -2121,7 +2222,7 @@ def _protocol_document(ctx, doc, settings):
         "name_sales": cap_operation_name(name_sales), "prod_vid": prod_vid,
         "diff_prod": "T" if diff else "F", "prod_slots": slots, "prod_cols": prod_cols,
         "pok": pok, "sttv": sttv, "comment": sanitize_comment_raw(comment), "k8a": k8a,
-        "ground": ground_label,
+        "ground": ground_label, "moved_from": moved_from, "invoice_date": invoice_date,
     }
 
 
@@ -2244,11 +2345,20 @@ def read_import_file(data):
                 problems.append(f"документ {seq} ({d['header']['number']}): статия {st['no']} не се балансира — "
                                 f"Дт {dsum} ≠ Кт {ksum}")
             d["statements"].append(st)
+    for d in out["documents"]:
+        if d["sttv"] is not None and d["prod"] is None and d["pok"] is None:
+            problems.append(f"документ {d['seq']}: ред STTV без ред в дневника — Счетоводство Плюс ще създаде "
+                            f"празен ред в дневника")
     has_prod = any(d["prod"] for d in out["documents"])
     has_pok = any(d["pok"] for d in out["documents"])
     out["kind"] = "protocols" if has_prod and has_pok else "sales" if has_prod else "purchases" if has_pok else (
         "sales" if any(b["side"] == "K" and b["account"].startswith("7") for d in out["documents"]
                        for st in d["statements"] for b in st["blocks"]) else "purchases")
+    out["protocol_numbers"], out["remarks"] = None, []
+    if out["kind"] == "protocols":
+        first, last, remarks = protocol_numbering(out["documents"])
+        out["protocol_numbers"] = (first, last) if first else None
+        out["remarks"] = remarks
     out["prod_totals"], out["pok_totals"] = {}, {}
     for d in out["documents"]:
         for key, target in (("prod", out["prod_totals"]), ("pok", out["pok_totals"])):
@@ -2259,6 +2369,65 @@ def read_import_file(data):
                     elif v is not None:
                         target[col] = target.get(col, ZERO) + v
     return out
+
+
+def protocol_numbering(documents):
+    """The protocol numbers of a file → (first, last, remarks). Protocols are
+    numbered without a gap, on from the client's last protocol in Счетоводство
+    Плюс, and the program lists them by date (the user, 14.12.2026): the remarks
+    name the numbers missing between the first and the last, the numbers written
+    twice, and a higher number with an earlier date."""
+    groups, counts = {}, {}
+    for d in documents:
+        number = (d["header"].get("number") or "").strip()
+        i = len(number)
+        while i > 0 and number[i - 1].isdigit():
+            i -= 1
+        if i == len(number):
+            continue
+        group = groups.setdefault(number[:i], {"values": set(), "width": 0, "dated": []})
+        group["values"].add(int(number[i:]))
+        group["width"] = max(group["width"], len(number) - i)
+        try:
+            when = to_date(d["header"].get("date"), "дата")
+        except InputError:
+            when = None
+        if when:
+            group["dated"].append((int(number[i:]), when, number))
+        counts[number] = counts.get(number, 0) + 1
+    remarks = []
+    twice = sorted(n for n, c in counts.items() if c > 1)
+    if twice:
+        remarks.append("номер на протокол, записан повече от веднъж: " + ", ".join(twice[:6]) +
+                       (f" и още {len(twice) - 6}" if len(twice) > 6 else ""))
+    if len(groups) != 1:
+        if len(groups) > 1:
+            remarks.append("номера с различно начало: " + ", ".join(f"„{k}…“" if k else "само цифри"
+                                                                    for k in sorted(groups)))
+        return None, None, remarks
+    (prefix, group), = groups.items()
+    fmt = lambda v: prefix + str(v).rjust(group["width"], "0")
+    values = sorted(group["values"])
+    gaps = [(a + 1, b - 1) for a, b in zip(values, values[1:]) if b - a > 1]
+    if gaps:
+        missing = sum(hi - lo + 1 for lo, hi in gaps)
+        shown = ", ".join(fmt(lo) if lo == hi else f"{fmt(lo)}–{fmt(hi)}" for lo, hi in gaps[:6])
+        remarks.append(f"номерата на протоколите не са поредни — липсват {missing}: {shown}" +
+                       (f" и още {len(gaps) - 6} празнини" if len(gaps) > 6 else ""))
+    dated = sorted(group["dated"])
+    back = [(n2, w2, n1, w1) for (_, w1, n1), (_, w2, n2) in zip(dated, dated[1:]) if w2 < w1]
+    if back:
+        remarks.append("номерата не следват датите (Счетоводство Плюс подрежда протоколите по дата): " +
+                       ", ".join(f"№ {n2} от {fmt_date(w2)} е след № {n1} от {fmt_date(w1)}" for n2, w2, n1, w1 in back[:3]) +
+                       (f" и още {len(back) - 3}" if len(back) > 3 else ""))
+    return fmt(values[0]), fmt(values[-1]), remarks
+
+
+def protocol_number_before(number):
+    """„0000001312“ → „0000001311“: the client's last protocol before a file that
+    starts at this number."""
+    prefix, value, width = _split_last_number(number)
+    return prefix + str(max(value - 1, 0)).rjust(width, "0") if width else number
 
 
 # ============================================================================
@@ -2344,6 +2513,14 @@ def read_report(parsed, path=""):
             for col in sorted(parsed[key], key=lambda c: (-1 if c == "8a" else c)):
                 v = parsed[key][col]
                 lines.append(f"    {names.get(col, col)}: " + (f"{v} док." if col == "8a" else money(v)))
+    if parsed.get("protocol_numbers"):
+        first, last = parsed["protocol_numbers"]
+        lines.append(f"  Номера на протоколите: {first} – {last}; преди този файл последният протокол на "
+                     f"клиента в Счетоводство Плюс трябва да е {protocol_number_before(first)}")
+    if parsed.get("remarks"):
+        lines.append(f"Забележки ({len(parsed['remarks'])}):")
+        for r in parsed["remarks"]:
+            lines.append(f"  ! {r}")
     if parsed["problems"]:
         lines.append(f"Проблеми ({len(parsed['problems'])}):")
         for p in parsed["problems"]:

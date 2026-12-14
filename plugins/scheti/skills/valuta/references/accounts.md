@@ -1,7 +1,8 @@
 # Accounts, codes and the conversation about them
 
-The import file books every document with accounts, a folder and an operation
-code from **the client's own** Счетоводство Плюс nomenclatures. Most firms use the
+The import file books every document with accounts and a folder from **the
+client's own** Счетоводство Плюс nomenclatures, and an operation code from the
+program's list (`operation-codes.md`). Most firms use the
 national chart of accounts, often with their own analytic sub-accounts
 (4111, 7031, 6021…). Propose the standard ones, but take the client's — a wrong
 account imports without complaint and is found only at the balance sheet.
@@ -27,8 +28,11 @@ Ask once per client and save the answers in the profile (`profile-format.md`):
    продукция 701; външни услуги 602, материали 601, стоки 304…), again per
    group when the client splits them. An export that already names the account
    per line (AI Accounting does) needs no question.
-4. **Folder** („папка“) and **operation codes** (Row 2's code and the diary's
-   operation name, max 30 characters) — from the client's Счетоводство Плюс.
+4. **Folder** („папка“) — from the client's Счетоводство Плюс. **Operation
+   code** — propose it by the main account, with the program's name
+   (`operation-codes.md` §2). **The diary text** (к.8, max 30 characters — it
+   goes to НАП): one text, or a short description per document
+   (`operation-codes.md` §3).
 5. **Cash**: the cash account (501) and the operation code of the cash payment.
 6. **Accounting date**: the document date, or the 1st of the tax period's month.
 
@@ -71,8 +75,11 @@ The converters write:
 
 These are the web application's values; change them only when the accountant
 says the client's Счетоводство Плюс is set up differently. The letters are
-sub-account types, not codes: they matter only when the program creates the
-partner's sub-account, and their meaning is in `general-truths.md` §7.
+sub-account types, not codes. On an account kept with a партида per partner,
+the program looks for the partner's партида by the partner's number (ЕИК /
+ДДС №) and creates it when it is missing, of the type the letters give — as a
+rule the type of the account's партиди. So the type goes with the account:
+ask it once per account of the client, not per partner (`general-truths.md` §7).
 
 ## Document types („Вид документ“)
 
@@ -101,7 +108,8 @@ temporary measures and ended on 31 December 2023.
 
 ## Folders and operation codes
 
-Both are numbers from the client's Счетоводство Плюс („Номенклатури → Папки“,
-„Счетоводни операции“). There is no standard — ask. The operation's **name**
-goes into the VAT diary (max 30 characters, longer is cut with a warning).
-Protocols use 459 „Самоначислен ДДС“ by default.
+The folder is a number from the client's Счетоводство Плюс („Номенклатури →
+Папки“) — there is no standard, ask. The operation codes are the program's own
+list, the same for every client: which code goes with which account, and the
+text the diary gets (к.8, max 30 characters, it goes to НАП), is in
+`operation-codes.md`. Protocols use 459 „Самоначислен ДДС“ by default.

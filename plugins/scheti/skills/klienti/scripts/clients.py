@@ -35,6 +35,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scheti_engine as E  # noqa: E402
+import operations  # noqa: E402
 
 FOLDER = "scheti-clients"
 HISTORY, CHART, PROFILE = "history.jsonl", "smetkoplan.json", "profile.json"
@@ -318,6 +319,27 @@ def print_list(root, clients):
               f"{kinds or '—'} | {'да' if c['profile'] else '—'} | {chart} | {len(c['feedback']) or '—'} |")
 
 
+def operation_text(op):
+    """A profile's operation: the code with its name in the program, and the diary
+    text — `name`, or `name_sales` / `name_purchases` (protocols)."""
+    if not isinstance(op, dict):
+        op = {"code": op}
+    code = operations.code_text(op.get("code"))
+    out = f"операция {code or '?'}"
+    if code:
+        out += f" ({operations.name_of(code) or 'не е от кодовете на програмата'})"
+    texts = {key: str(op[key]).strip() for key in ("name", "name_sales", "name_purchases")
+             if op.get(key) is not None and str(op[key]).strip()}
+    if "name" in texts:
+        shown = [f"„{texts['name']}“"]
+    elif texts.get("name_sales") == texts.get("name_purchases"):
+        shown = [f"„{texts['name_sales']}“"] if texts else []
+    else:
+        shown = [f"{word} „{texts[key]}“" for key, word in (("name_sales", "продажби"), ("name_purchases", "покупки"))
+                 if key in texts]
+    return out + (", текст в дневника " + ", ".join(shown) if shown else "")
+
+
 def print_show(c, limit=12):
     print(f"Клиент {c['eik']}" + (f" — {' / '.join(c['names'])}" if c["names"] else ""))
     p = c["profile"]
@@ -333,9 +355,8 @@ def print_show(c, limit=12):
                     parts.append(f"{key}: {s[key].get('account', '')} {s[key].get('sub') or s[key].get('marker') or ''}".strip())
             if s.get("folder") is not None:
                 parts.append(f"папка {s['folder']}")
-            op = s.get("operation") or {}
-            if op:
-                parts.append(f"операция {op.get('code', '')} „{op.get('name', '')}“")
+            if s.get("operation") not in (None, "", {}):
+                parts.append(operation_text(s["operation"]))
             print(f"  {KIND_WORDS[kind]}: " + "; ".join(parts))
         for note in (p.get("notes") or [])[-8:]:
             print(f"  бележка: {note if isinstance(note, str) else json.dumps(note, ensure_ascii=False)}")

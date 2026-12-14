@@ -1,8 +1,9 @@
 # Client profile (`scheti-profile/1`) and settings
 
 What stays the same for a client from month to month: the company ЕИК, the
-accounts, the folder, the operation codes of its Счетоводство Плюс
-nomenclature, the cash account, and the decisions the accountant took. Kept in
+accounts, the folder, the operation codes chosen from the program's list
+(`operation-codes.md`) and the diary text, the cash account, and the decisions
+the accountant took. Kept in
 the user's working folder:
 
 ```
@@ -38,14 +39,14 @@ you saved — it is their configuration.
   "sales": {
     "receivable": {"account": "411", "sub": "AN"},
     "folder": 1,
-    "operation": {"code": "10", "name": "Продажби"},
-    "cash": {"account": "501", "operation_code": "20"},
+    "operation": {"code": "703", "name": "Счетоводни услуги"},
+    "cash": {"account": "501", "operation_code": "501"},
     "accounting_date": "document"
   },
   "purchases": {
     "payable": {"account": "401", "marker": "PN"},
     "folder": 2,
-    "cash": {"account": "501", "operation_code": "40"},
+    "cash": {"account": "501", "operation_code": "505"},
     "accounting_date": "tax_period"
   },
   "protocols": {
@@ -54,6 +55,7 @@ you saved — it is their configuration.
   },
   "notes": [
     "2026-11-20 счетоводителят: услуги от ЕС без ДДС → к.22 (eu-services)",
+    "2026-12-14 счетоводителят: текстът в дневника (к.8) — кратко описание на всеки документ",
     "Кредитните известия на Алфа ООД са с положителни суми в експорта"
   ]
 }
@@ -73,7 +75,7 @@ The file's `settings` override the profile; a document's own fields override bot
 | `receivable` | `{"account": null, "sub": "AN"}` | Дт of the statement (411 клиенти). The sub is the подсметка code written after the account; „$“ is added for a text sub. |
 | `vat_account` | `4532` | ДДС по продажби |
 | `folder` | — | default папка |
-| `operation` | — | default `{code, name}` when the lines give none |
+| `operation` | — | default `{code, name}` when the lines give none: the code from the program's list, the name is the diary text (к.8 → НАП, `operation-codes.md`) |
 | `cash` | — | `{"account": "501", "operation_code": "…"}` for documents paid in cash |
 | `accounting_date` | `document` | `document` = the document date; `tax_period` = the 1st of the tax period's month (never before the document date — as the web app) |
 | `quantities` | `false` | write the quantity next to each revenue account |
@@ -93,7 +95,6 @@ The file's `settings` override the profile; a document's own fields override bot
 | `currency_marker` | — | e.g. `"PV"`: a document not in euro gets its currency amount on the payable under this code; quantities are then dropped… |
 | `currency_with_quantities` | `false` | …unless this is `true` („Доставчик - количество (PV)“ in the web app) |
 | `diary_rule` | `vba` | how a document's diary type is decided: `vba` = the licensed module („Покупки“), `ai` = the AI Accounting lane (`purchases-diary.md`) |
-| `out_of_diary_sttv` | `false` | write the STTV row also for documents outside the diary (the licensed module does) |
 | `uppercase_names` | `true` | supplier names in capitals |
 | `equalize` | `true` | spread rounding cents over the expense lines so the statement balances (never more than 5 cents in all) |
 
@@ -113,5 +114,6 @@ The file's `settings` override the profile; a document's own fields override bot
 | `comment_prefix` / `comment_with_invoice_date` | `"ф. "` / `false` | the STTV comment made from `invoice` |
 | `different_base` | `true` | „различна основа“ T on both diary rows |
 | `skip_bulgarian` | `true` | a supplier with a Bulgarian ДДС № gets no protocol (skipped, listed) |
-| `numbering` | — | `{"last_used": "0000000892", "by_date": false}` — number the file from the next number, in file order or by date |
+| `numbering` | — | `{"by_date": false}` — the order of the numbers: file order, or by protocol date. The last number is never kept here: it is asked for every file and given to `build.py --last-protocol`; a `last_used` here is not used (`build.py` warns) |
+| `earlier_date` | — | `{"before": "01.12.2026", "date": "30.11.2026"}` — a protocol dated before `before` gets `date`: the office's rule for an earlier month's invoices, with `numbering.by_date`. The dates are the month's: give them in the documents' `settings` for each file; `build.py` ignores them in the profile |
 | `accounting_date` | — | one счетоводна дата for all (default: each protocol's date) |

@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "scheti",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "description": "Продажби, покупки и протоколи от Excel, CSV, TXT и експорти на други програми (вкл. AI Accounting) → файл за импорт в Счетоводство Плюс, с дневниците по ДДС",
       "source": "./plugins/scheti",
       "category": "productivity"

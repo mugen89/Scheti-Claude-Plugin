@@ -15,10 +15,15 @@ The unusual things (references/unusual.md) are what a script can see in the
 file — the same account for Bulgarian and foreign partners, a sales file that
 books an expense, a ledger column that does not fit the partner's group, an
 invoice with a negative amount, an account missing from the client's
-Сметкоплан. Each is a question for the accountant (a yes/no question comes
+Сметкоплан, a document recorded in an earlier month, an invoice number that is
+not 10 digits, a purchase with and without tax credit. Each is a question for the accountant (a yes/no question comes
 with it), not an error: the file is written as it is.
 
-build.py prints both under its report and puts them in the review workbook.
+The operations table (operations.py): every operation code the file uses, the
+program's name of it, the text of the diary rows (к.8 — it goes to НАП) and the
+accounts, so the accountant sees at a glance what the file says.
+
+build.py prints all three under its report and puts them in the review workbook.
 """
 from __future__ import annotations
 
@@ -32,6 +37,7 @@ from decimal import Decimal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scheti_engine as E  # noqa: E402
 import lookup  # noqa: E402
+import operations  # noqa: E402
 
 ZERO = Decimal(0)
 GROUPS = ("BG", "EU", "outside", "none")
@@ -241,7 +247,79 @@ def unusual(read, kind=None, company=None, chart=None, history=None):
                     f"{SIDE_TITLES[side]} {account} — в предишните {len(before)} импорта на "
                     f"{KIND_WORDS[kind]} на клиента не е използвана ({len(_unique(ds))} док. сега).",
                     f"Нова сметка ли е {account} за клиента?", [_label(d) for d in _unique(ds)])
+
+    # U-09 an operation code the program does not have
+    unknown = {}
+    for d in docs:
+        for st in d["statements"]:
+            code = operations.code_text(st["operation"])
+            if code not in operations.CODES:
+                unknown.setdefault(code, []).append(d)
+    for code, ds in sorted(unknown.items()):
+        add("U-09", CONFIRM, "код на операция извън „Счетоводни операции“ на програмата",
+            f"Код „{code}“ не е от кодовете на Счетоводство Плюс ({len(_unique(ds))} док.) — "
+            f"references/operation-codes.md.",
+            f"Да остане ли код {code} (има ли го в „Счетоводни операции“ на програмата)?",
+            [_label(d) for d in _unique(ds)])
+
+    # U-10 a document recorded in an earlier month than the file's main one
+    months = {}
+    for d in docs:
+        h = d["header"] or {}
+        m = _month(h.get("accounting_date") or h.get("date"))
+        if m:
+            months.setdefault(m, []).append(d)
+    if len(months) > 1:
+        main = max(months, key=lambda m: (len(months[m]), m))
+        earlier = sorted(m for m in months if m < main)
+        if earlier:
+            ds = [d for m in earlier for d in months[m]]
+            add("U-10", CONFIRM, "документ с дата на запис в по-ранен месец",
+                f"{len(ds)} док. се записват в {', '.join(_month_text(m) for m in earlier)}, а основният месец на "
+                f"файла е {_month_text(main)}. Записът отива в периода на датата на запис — той може вече да е "
+                f"приключен и деклариран.",
+                "В кой период да се запишат (дата на запис), или се въвеждат отделно?", [_label(d) for d in ds])
+
+    # U-11 a Bulgarian invoice or note whose number is not 10 digits
+    odd = []
+    for d in docs:
+        h = d["header"] or {}
+        if h.get("doc_type") not in INVOICE_TYPES:
+            continue
+        if kind == "purchases" and groups.get(d["seq"]) != "BG":
+            continue
+        if kind in ("sales", "purchases") and not re.fullmatch(r"\d{10}", h.get("number") or ""):
+            odd.append(d)
+    if odd:
+        whose = "на фирмата" if kind == "sales" else "от български доставчици"
+        add("U-11", CONFIRM, "номер на фактура или известие, който не е 10 цифри",
+            f"{len(odd)} док. {whose}: {_list(((d['header'] or {}).get('number') or '?') for d in odd)}. Българските "
+            f"фактури и известия са с 10-цифрен номер, без букви (чл.114, ал.1, т.2 ЗДДС); номерът отива в "
+            f"дневника и в НАП.",
+            "Правилни ли са номерата (напр. 11 цифри с водеща нула — 10 без нея)?", [_label(d) for d in odd])
+
+    # U-12 a purchase with and without tax credit in one document
+    mixed = [d for d in docs if d["pok"] and (d["pok"]["values"].get(9) or ZERO) != 0
+             and any((d["pok"]["values"].get(c) or ZERO) != 0 for c in (10, 11, 12, 13))]
+    if mixed:
+        add("U-12", CONFIRM, "покупка с и без данъчен кредит в един документ",
+            f"{len(mixed)} док.: в реда на дневника има и к.9 (без право на ДК), и к.10–к.13 (с право). Как се "
+            f"въвежда такъв документ, още се уточнява (references/open-questions.md §3).",
+            "Да останат ли така, или се въвеждат на ръка?", [_label(d) for d in mixed])
     return found
+
+
+INVOICE_TYPES = {"1", "2", "3", "11", "12", "13", "23"}
+
+
+def _month(text):
+    """(year, month) of a dd.mm.yyyy date, or None."""
+    m = re.fullmatch(r"\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*", text or "")
+    return (int(m.group(3)), int(m.group(2))) if m else None
+
+
+def _month_text(m):
+    return f"{m[1]:02d}.{m[0]}"
 
 
 def _bg_number(raw):
@@ -273,6 +351,7 @@ def in_chart(account, chart):
 def analyse(txt, kind=None, company=None, chart=None, history=None):
     read = E.read_import_file(txt)
     return {"kind": kind or read.get("kind"), "accounts": accounts_table(read),
+            "operations": operations.table(read, kind),
             "unusual": unusual(read, kind, company, chart, history)}
 
 
@@ -291,6 +370,14 @@ def accounts_markdown(rows):
 def report_lines(result):
     out = ["Сметки във файла:"]
     out += ["  " + line for line in accounts_markdown(result["accounts"])]
+    ops = result.get("operations") or []
+    if ops:
+        out.append("Операции във файла (код от „Счетоводни операции“; текстът в дневника отива в НАП):")
+        out += ["  " + line for line in operations.markdown(ops)]
+        if operations.generic_text(ops):
+            out.append("  Текстът в дневника (к.8) повтаря наименованието на операцията. В НАП отива той — "
+                       "предложете кратко описание на стоката / услугата, до 30 символа, освен ако клиентът "
+                       "вече е решил (references/operation-codes.md §3).")
     if result["unusual"]:
         out.append("Необичайно — за потвърждение от счетоводителя (references/unusual.md):")
         for u in result["unusual"]:

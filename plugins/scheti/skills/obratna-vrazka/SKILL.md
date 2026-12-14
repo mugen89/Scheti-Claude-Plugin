@@ -24,7 +24,7 @@ in the current folder or up to 3 folders above.
 |--------|------|
 | `feedback.py add <entry>.json` | record one entry (numbered F-0001, F-0002 …) |
 | `feedback.py list [--client <ЕИК>]` | the entries |
-| `feedback.py export [--out <file>.xlsx] [--since дд.мм.гггг] [--anonymize]` | the log as a workbook, with a `.json` copy, for the developer |
+| `feedback.py export [--out <file>.xlsx] [--since дд.мм.гггг] [--anonymize] [--hide <текст> …]` | the log as a workbook, with a `.json` copy, for the developer |
 
 ## Recording feedback
 
@@ -52,8 +52,15 @@ When the accountant reports a problem, an idea or a result that was right:
    folder. `--since` limits it to recent entries.
 2. The log names the clients (ЕИК, name), the files and the documents: it is
    for use inside the office. If the accountant will send it outside the
-   office, use `--anonymize`: clients become „клиент 1, 2 …“.
-3. Hand over: where the files are, how many entries of each type, and one
+   office, use `--anonymize`: clients become „клиент 1, 2 …“ — also where
+   their name, short name or ЕИК stands in a text; file names become
+   „файл 1, 2 …“; numbers of 9–13 digits become „[номер]“.
+3. After an anonymized export, read the `.json` yourself. A script cannot
+   find every name: a partner's or a person's name, an address, anything else
+   that points to a client may still be in a text. Export again with
+   `--hide "<текст>"` for each (repeatable), and tell the user what you hid.
+   Well-known foreign suppliers (Google, Anthropic…) may stay.
+4. Hand over: where the files are, how many entries of each type, and one
    line: „Изпратете двата файла на разработчика.“
 
 ## Good to know

@@ -25,6 +25,10 @@ them on any import file. Each comes with a ready yes/no question.
 | U-06 | потвърдете | an invoice (вид 1) with a negative amount | probably a кредитно известие (вид 3) |
 | U-07 | потвърдете | an account missing from the client's Сметкоплан | a typo, or an account the client does not have |
 | U-08 | за сведение | an account the client has not used in this kind of file before | new for the client — worth a glance |
+| U-09 | потвърдете | an operation code that is not in the program's „Счетоводни операции“ | the codes are the program's own list (`operation-codes.md`) — a typo, or a code the import will not know |
+| U-10 | потвърдете | a document recorded in an earlier month than most of the file | the record lands in the period of its date, which may be closed and declared; an office keeps such invoices out of the month's import |
+| U-11 | потвърдете | an invoice or note whose number is not 10 digits: the company's own (sales), a Bulgarian supplier's (purchases) | Bulgarian invoices and notes carry a 10-digit number without letters (чл.114, ал.1, т.2 ЗДДС), and the number goes to НАП; an 11-digit number with a leading zero is the usual slip |
+| U-12 | потвърдете | a purchase with and without tax credit in one document (к.9 and к.10–к.13) | how such a document is entered is not settled (`open-questions.md` §3); an office enters them by hand |
 
 U-07 and U-08 need the client in `scheti-clients/` (`clients.py`): the
 Сметкоплан, and the earlier import files.

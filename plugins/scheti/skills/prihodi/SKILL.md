@@ -20,7 +20,8 @@ columns with the user, and checking the result.
 Bulgarian; relay what matters, not the raw output.
 
 Every question is answered with да / не and carries your proposal; all
-questions go together, once; the hand-over always shows the accounts table.
+questions go together, once; the hand-over always shows the accounts table
+and the operations table.
 Read `references/interaction.md` once per conversation.
 
 ## Scripts
@@ -39,7 +40,8 @@ skill folder.
 | `check_import.py <file>.txt [--documents] [--compare other.txt]` | explain or check any import file |
 | `lookup.py ids\|vat\|rate …` | partners' numbers: format and check digit offline, validity in VIES; БНБ's exchange rate for a day (`references/online-checks.md`) |
 | `review.py <file>.txt` | the review workbook of any import file — build.py writes it itself (`references/import-file.md`) |
-| `insights.py <file>.txt` | the accounts the file books and what is unusual — build.py prints them itself (`references/unusual.md`) |
+| `insights.py <file>.txt` | the accounts and the operations the file books, and what is unusual — build.py prints them itself (`references/unusual.md`) |
+| `operations.py list [текст]` / `propose <сметки>` | the program's operation codes; the usual code for an account, with its name (`references/operation-codes.md`) |
 | `clients.py show <ЕИК>` | the client's records: profile, earlier import files and their accounts, Сметкоплан, feedback |
 | `questions.py write\|read …` | many questions as an Excel to fill in (`references/interaction.md` §3) |
 | `feedback.py add <entry>.json` | record the accountant's correction (`references/interaction.md` §7) |
@@ -88,11 +90,16 @@ workbook, `references/interaction.md` §3):
 - receivable account (411 or analytic), revenue accounts per kind of line —
   and per counterparty group (Bulgaria, the EU, outside the EU) and per
   currency, which accountants keep apart (`references/general-truths.md`);
-- the folder („папка“) and the operation code + name (≤30 characters, goes into the diary);
+- the folder („папка“); the operation code, proposed by the revenue account
+  with the program's name (`operations.py propose`); the diary text (к.8,
+  ≤30 characters — it goes to НАП as written): one text, or a short
+  description per document (`references/operation-codes.md`);
 - cash account and cash operation code, if any document is paid in cash;
 - accounting date: document date or the tax period;
-- the number of a customer outside the EU with no VAT number, and of private
-  persons („Физически лица“) — `references/general-truths.md` §4–5;
+- the number of a customer outside the EU with no VAT number — from the
+  current export of the program's report „Асоциирани ИН по ЗДДС към
+  подсметки“, asked for every time — and of private persons („Физически
+  лица“) — `references/general-truths.md` §4–5;
 - **diary columns** for lines that are not plainly 20% or 9% — read
   `references/sales-diary.md` and propose a column per group of lines with the
   evidence („0% към DE…, сметка 703 → к.22 услуги по чл.21, ал.2?“).
@@ -124,7 +131,8 @@ python <skill-dir>/scripts/build.py "<work>/prodazhbi.documents.json" --out "<wo
   amount that is not 20% of the base, an accounting date outside the tax period,
   a duplicate document, a name over 30 characters cut).
 - **After the report** `build.py` prints:
-  - the accounts table („Сметки във файла“);
+  - the accounts table („Сметки във файла“) and the operations table
+    („Операции във файла“: codes, their names, the diary texts);
   - „Необичайно“ (`references/unusual.md`).
 
   It also writes the review workbook `<file>_pregled.xlsx` beside the `.txt`
@@ -151,7 +159,9 @@ Follow `references/interaction.md` §5, in Bulgarian and briefly:
 1. where the `.txt` and the review workbook `<file>_pregled.xlsx` are;
 2. how many documents (by type, how many in cash);
 3. the totals per дневник column — the numbers to check against the VAT return;
-4. **the accounts table** as `build.py` printed it („Сметки във файла“);
+4. **the accounts table** and **the operations table** as `build.py` printed
+   them; where the diary text only repeats the code's name, suggest a short
+   description (`references/operation-codes.md` §3), unless the client decided;
 5. what is unusual, as numbered да / не questions — or „Необичайно: нищо“;
 6. anything decided by default, to confirm;
 7. „Ако нещо не е наред — кажете кой документ и какво.“
@@ -210,6 +220,7 @@ with `feedback.py add` (`references/interaction.md` §7).
 | a line that is not plainly 20% or 9%; a question about a diary column, a document code or a period | `references/sales-diary.md` |
 | accounts by counterparty group or currency; a partner's number (15 nines, физически лица, EU VAT formats); cash or bank; sub-account letters | `references/general-truths.md` |
 | proposing accounts, folder, operation; document type codes | `references/accounts.md` |
+| the operation code for an account; the diary text (к.8, goes to НАП) | `references/operation-codes.md` |
 | reading or saving a client profile; what a setting means | `references/profile-format.md` |
 | writing the documents JSON yourself (PDFs, photos), or a field's exact meaning | `references/json-format.md` |
 | explaining an import file or a rejection | `references/import-file.md` |

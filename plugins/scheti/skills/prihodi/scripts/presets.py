@@ -368,8 +368,15 @@ def purchases_to_protocols(data):
     (one per invoice): the base is the document's total in euro, the comment
     „ф. <invoice number>“. The ground is set only when the lines say it plainly
     (all „Услуга“ → services); anything else is a note to decide. The protocol
-    number is the client's own sequence — give settings.numbering.last_used."""
-    docs, notes, bg = [], [], 0
+    number is the client's own sequence — give settings.numbering.last_used.
+
+    A credit note (a negative type, as build.py reads it: settings.negative_doc_types,
+    3 · 13 · 23) given with positive amounts gets a negative base — build.py writes
+    the purchase negative, so its protocol must reduce the VAT too. Repeated notes
+    come as one note per kind, with the documents listed."""
+    docs, bg = [], 0
+    settings = E.merged_settings("purchases", None, data.get("settings"))
+    goods, unclear, flipped, negative = [], [], [], []
     for d in data.get("documents") or []:
         cp = d.get("counterparty") or {}
         ident = cp.get("vat") or cp.get("eik")
@@ -382,29 +389,62 @@ def purchases_to_protocols(data):
             if t is None:
                 t = (E.to_decimal(l.get("net")) or Decimal(0)) + (E.to_decimal(l.get("vat")) or Decimal(0))
             base += t
+        label = d.get("number") or f"документ {len(docs) + 1}"
+        code = _doc_code(d.get("doc_type"))
+        if code is not None and E._is_negative_type(code, settings) and base > 0:
+            base = -base
+            flipped.append(label)
         kinds = {str(l.get("kind") or "").strip().lower() for l in d.get("lines") or []}
         p = {"source_index": d.get("source_index"), "source_rows": d.get("source_rows"),
              "date": d.get("date"),
              "supplier": {"name": cp.get("name"), "vat": ident},
              "base": _str(base),
              "invoice": {"number": d.get("number"), "date": d.get("date")}}
-        label = d.get("number") or f"документ {len(docs) + 1}"
         if kinds == {"услуга"}:
             p["ground"] = "services"
         elif kinds == {"стока"}:
-            notes.append(f"{label} ({cp.get('name')}): стоки — основание „vop“ (ВОП) или друго? "
-                         "Не е зададено, по подразбиране е „services“")
+            goods.append(f"{label} ({cp.get('name')})")
         else:
-            notes.append(f"{label} ({cp.get('name')}): не е ясно стока или услуга — потвърдете основанието "
-                         "(по подразбиране „services“)")
+            unclear.append(f"{label} ({cp.get('name')})")
         if base < 0:
-            notes.append(f"{label}: отрицателна сума (кредитно известие) — протоколът е с отрицателна основа")
+            negative.append(label)
         docs.append(p)
+    notes = []
+    if goods:
+        notes.append(f"{_count(goods)}: стоки — основание „vop“ (ВОП) или друго? Не е зададено, по подразбиране е "
+                     f"„services“ — {_few(goods)}")
+    if unclear:
+        notes.append(f"{_count(unclear)}: не е ясно стока или услуга — потвърдете основанието (по подразбиране "
+                     f"„services“; за всички — settings.ground) — {_few(unclear)}")
+    if flipped:
+        notes.append(f"{_count(flipped, 'кредитно известие', 'кредитни известия')} с положителни суми — протоколът е с "
+                     f"отрицателна основа, както build.py записва покупката — {_few(flipped)}")
+    if negative:
+        notes.append(f"{_count(negative)} с отрицателна сума (кредитно известие) — протоколът е с отрицателна основа — "
+                     f"{_few(negative)}")
     if bg:
         notes.append(f"{bg} документа от български доставчици — без протокол")
     out = {"format": E.FORMAT_DOCUMENTS, "kind": "protocols", "company": data.get("company"),
            "documents": docs, "source": dict(data.get("source") or {}, converted_from="purchases")}
     return out, notes
+
+
+def _doc_code(value):
+    """The document type as a number (1, 3 …), or None when it is not one."""
+    try:
+        d = E.to_decimal(value)
+    except E.InputError:
+        return None
+    return int(d) if d is not None and d == d.to_integral_value() else None
+
+
+def _count(items, one="документ", many="документа"):
+    return f"1 {one}" if len(items) == 1 else f"{len(items)} {many}"
+
+
+def _few(items, limit=6):
+    items = list(items)
+    return ", ".join(items[:limit]) + (f" и още {len(items) - limit}" if len(items) > limit else "")
 
 
 def read_preset(layout, sheet):

@@ -15,18 +15,19 @@ back as the client's own table, with the conversion beside every row.
 ## Scripts
 
 In `scripts/` next to this file (`<skill-dir>` — this skill's base directory,
-shown when the skill loads). Python 3.8+, internet access to bnb.bg.
+shown when the skill loads). Python 3.8+, internet access to kik-info.com (БНБ's
+tables) and data-api.ecb.europa.eu (the ECB, the check).
 
 | script | does |
 |--------|------|
-| `lookup.py rate USD 07.12.2026 [05.12.2026 …]` | БНБ's rate in force on each day, and which table it is |
+| `lookup.py rate USD 07.12.2026 [05.12.2026 …]` | БНБ's rate in force on each day, which table it is, and whether the ECB confirms it |
 | `lookup.py rate USD 07.12.2026:1250.00 [--from-eur]` | one amount into euro (or, with `--from-eur`, euro into the currency) |
 | `lookup.py convert USD:1250.00:07.12.2026 … [--to GBP]` | amounts from any currency into any other |
 | `lookup.py convert --table <file> --amount-col F --date-col C --currency-col E [--to EUR] [--sheet S] [--first-row N] [--last-row N] --excel <out>.xlsx` | a whole table |
 | `inspect_input.py <file>` | the table's sheets, rows and columns — to find the amount, date and currency |
 
-Add `--cache "<work>/scheti-clients/_rates"` to `rate` and `convert`. БНБ's
-tables are then kept, and the next run asks БНБ less.
+Add `--cache "<work>/scheti-clients/_rates"` to `rate` and `convert`. The
+tables read from kik-info.com are then kept, and the next run asks less.
 
 ## Workflow
 
@@ -50,9 +51,11 @@ tables are then kept, and the next run asks БНБ less.
    - where the workbook is;
    - how many rows were converted, and the totals per currency (the script
      prints them);
-   - the rows with problems;
+   - the rows with problems — a rate refused because it is not the ECB's is
+     one: give both numbers from the script's message;
    - the rule used, in one line: „по курса на БНБ, в сила на датата на
-     документа; в почивен ден — последният публикуван“.
+     документа; в почивен ден — последният публикуван; сверен с ЕЦБ“. If the
+     script says a rate was not checked with the ECB, say so.
    For a few single amounts, give a small table: сума, валута, дата, курс,
    таблица от, сума в евро.
 
@@ -60,7 +63,12 @@ tables are then kept, and the next run asks БНБ less.
 
 - A document takes БНБ's table in force on its date. On a weekend, a holiday,
   or today before about 17:00, that is the last table published before it.
-  This is the office's rule, decided 2026-12-11.
+  This is the office's rule, decided 2026-12-11. On a Bulgarian holiday the
+  script's note also gives the ECB's own rate of the day — information, not
+  the rate used.
+- The tables come from kik-info.com, and every rate is checked against the
+  ECB's. `--source ecb` takes the ECB's rates instead — only when the
+  accountant asks for them.
 - Into euro: the amount ÷ the rate (units of the currency for one euro), to
   the cent. Between two currencies: through the euro, rounded once.
 - Before 2026 БНБ's tables are in leva. Into BGN, БНБ's leva rate applies.
@@ -71,9 +79,9 @@ tables are then kept, and the next run asks БНБ less.
 
 ## Good to know
 
-- Only the dates are sent to bnb.bg — no amounts, no names.
-- No connection: say so. Give the БНБ link for the day
-  (`references/online-checks.md` §1) instead of a rate from memory.
+- Only the dates are sent, to kik-info.com and the ECB — no amounts, no names.
+- No connection: say so. Give the links for the day — kik-info.com's page and
+  БНБ's (`references/online-checks.md` §6) — instead of a rate from memory.
 - Converting is not importing. For a file to import into Счетоводство Плюс
   use razhodi (foreign purchases), prihodi or protokoli: they take the rate
   the same way.
@@ -84,6 +92,6 @@ tables are then kept, and the next run asks БНБ less.
 
 | when | read |
 |------|------|
-| the rate rules, БНБ's tables, holidays, no connection | `references/online-checks.md` |
+| the rate rules, БНБ's tables, the ECB check, holidays, no connection | `references/online-checks.md` |
 | a currency partner's accounts | `references/general-truths.md` §2 |
 | how to ask and hand over | `references/interaction.md` |

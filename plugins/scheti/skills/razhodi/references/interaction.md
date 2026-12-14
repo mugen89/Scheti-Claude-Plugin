@@ -89,7 +89,11 @@ Every finished import file is handed over the same way, in this order:
 4. **The accounts table** — always, as `build.py` prints it under „Сметки във
    файла“ (сметка, подсметка, страна, статия, документи, сума, контрагенти).
    At a glance the accountant sees a foreign partner on a Bulgarian account
-   or an account that does not belong.
+   or an account that does not belong. Under it **the operations table**
+   („Операции във файла“): the codes, their names in the program and the
+   texts the diary gets — they go to НАП. Where a text only repeats the
+   code's name, suggest a short description, unless the client has decided
+   (`operation-codes.md` §3).
 5. What is unusual, as numbered да / не questions — or „Необичайно: нищо“.
 6. What was decided by default, to confirm.
 7. One closing line: „Ако нещо не е наред — кажете кой документ и какво.“
@@ -112,6 +116,15 @@ never mixed.
   the client's history.
 - Never take another client's settings — unless the accountant names the
   client („като при …“).
+- **Two things are never remembered**: they change in Счетоводство Плюс
+  between imports, because the accountants also work by hand there. Ask for
+  them every time, before the file:
+  - the client's **last protocol number** (`build.py --last-protocol`) — the
+    protocols must continue it with no gap or repeat;
+  - the **partner numbers outside the EU** — from the current export of the
+    report „Асоциирани ИН по ЗДДС към подсметки“ (`general-truths.md` §4).
+  Neither goes into the profile, a mapping or a note. A remembered one leaves
+  a gap, a repeat, or a partner booked on someone else's sub-account.
 - The clients folder (`scheti-clients/` in the working folder) is the
   plugin's memory: tell the accountant once to keep it and to work in the same
   folder.

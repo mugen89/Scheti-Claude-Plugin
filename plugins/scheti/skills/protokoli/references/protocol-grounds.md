@@ -91,8 +91,10 @@ Accounting export already has the euro amount (column AI).
 
 The supplier's identifier is required: it is the header row's. Give its VAT
 number with the country prefix. A supplier outside the EU with no VAT number
-gets the office's substitute, fifteen nines and a suffix (`general-truths.md`
-§4). The engine treats that substitute as foreign.
+gets the client's substitute, fifteen nines and a suffix, taken from the
+current export of the report „Асоциирани ИН по ЗДДС към подсметки“ — asked
+for every time (`general-truths.md` §4). The engine treats that substitute as
+foreign.
 
 `scripts/lookup.py ids --documents protokoli.documents.json` checks every
 supplier's number without the internet. `vat` asks VIES, when the user agrees
@@ -107,15 +109,33 @@ VAT itself. For a чл.163а protocol (the supplier IS Bulgarian), set
 
 ## Number, date, period, comment
 
-- `number`: written with 10 digits (`893` → `0000000893`). To number a batch
-  from the client's last protocol number:
-  `"numbering": {"last_used": "0000000892"}` (in file order) or with
-  `"by_date": true` (by protocol date). Ask for the last used number — it lives
-  in the client's Счетоводство Плюс, not in the source.
-- `date`: the protocol date (usually the invoice's date or the date of
-  receipt — the accountant's rule); `accounting_date` defaults to it. The
-  protocol is issued within 15 days of the date the tax became chargeable
-  (чл.117, ал.3).
+- **The numbers are consecutive**: the client's series goes on from its last
+  protocol in Счетоводство Плюс, with no gap and no repeat. The accountants
+  also make protocols by hand, so ask for the last number **before every
+  file** — never from the profile, the history or an earlier conversation —
+  and give it to `build.py --last-protocol 0000000892` (`0` when the client
+  has none yet). `build.py` refuses a protocols file without it and numbers
+  the protocols on from it, 10 digits (`0000000893`…), in file order or with
+  `"numbering": {"by_date": true}` by protocol date. A `number` in the
+  documents is written over, with a note (the user, 14.12.2026).
+- `date`: the protocol date; `accounting_date` defaults to it. The protocol
+  is issued within 15 days of the date the tax became chargeable (чл.117,
+  ал.3). The office's rule of thumb (the user, 14.12.2026):
+  - **never before the document**: `build.py` stops a protocol dated before
+    its invoice (`invoice.date`);
+  - preferably in the invoice's period — ideally the invoice date, the
+    accounting period and the protocol date are one. `build.py` lists the
+    protocols that land in another month than their invoice;
+  - Счетоводство Плюс lists the protocols by date, so the numbers should
+    follow the dates: a protocol numbered 874 among March's 10–50 looks
+    wrong. So in a month's file the current month's invoices keep their date,
+    and the protocols for every earlier invoice get the last day of the
+    previous month: `"earlier_date": {"before": "01.12.2026", "date":
+    "30.11.2026"}` with `"numbering": {"by_date": true}`, in the documents'
+    `settings`. Propose the dates from the month being worked on and confirm
+    them for every file; never keep them in the profile (`build.py` ignores
+    them there). An invoice from before the previous month also gets that
+    date, outside its own period — say so.
 - **Period**: the tax belongs to the period in which the protocol is issued.
   A protocol issued late belongs to the period in which the tax became
   chargeable (чл.86, ал.2). The credit may be used in that period or in one of

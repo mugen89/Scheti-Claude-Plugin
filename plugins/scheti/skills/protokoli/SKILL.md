@@ -18,7 +18,8 @@ application's engine, checked byte for byte — including against a protocols fi
 папка). Relay what the scripts report, not their raw output.
 
 Every question is answered with да / не and carries your proposal; all
-questions go together, once; the hand-over always shows the accounts table.
+questions go together, once; the hand-over always shows the accounts table
+and the operations table.
 Read `references/interaction.md` once per conversation.
 
 ## Scripts
@@ -33,11 +34,12 @@ user's folder.
 | `inspect_input.py <file>` | what is in a source file; recognises AI Accounting exports |
 | `convert.py <file> --as protocols --out protokoli.documents.json` | AI Accounting „Експорт Чуждестранни“ (or a purchases documents JSON) → one протокол per foreign invoice |
 | `convert.py <file> --mapping m.json --out …` | any other list of invoices (a mapping with `"kind": "protocols"`) |
-| `build.py protokoli.documents.json --out protokoli.txt` | the import file, the report, a read-back check |
-| `check_import.py <file>.txt` | explain or check any import file |
+| `build.py protokoli.documents.json --last-protocol <№> --out protokoli.txt` | the import file, numbered on from the client's last protocol (asked for every file); the report, a read-back check |
+| `check_import.py <file>.txt` | explain or check any import file; for protocols also the gaps and repeats in the numbers |
 | `lookup.py ids\|vat\|rate …` | suppliers' numbers: format offline, validity in VIES; БНБ's exchange rate for a day (`references/online-checks.md`) |
 | `review.py <file>.txt` | the review workbook of any import file — build.py writes it itself (`references/import-file.md`) |
-| `insights.py <file>.txt` | the accounts the file books and what is unusual — build.py prints them itself (`references/unusual.md`) |
+| `insights.py <file>.txt` | the accounts and the operations the file books, and what is unusual — build.py prints them itself (`references/unusual.md`) |
+| `operations.py list [текст]` / `propose <сметки>` | the program's operation codes; the usual code for an account, with its name (`references/operation-codes.md`) |
 | `clients.py show <ЕИК>` | the client's records: profile, earlier import files and their accounts, Сметкоплан, feedback |
 | `questions.py write\|read …` | many questions as an Excel to fill in (`references/interaction.md` §3) |
 | `feedback.py add <entry>.json` | record the accountant's correction (`references/interaction.md` §7) |
@@ -74,8 +76,13 @@ Ask **once**, all together, as да / не questions with proposals
 (`references/protocol-grounds.md`; more than five — the questionnaire workbook,
 `references/interaction.md` §3):
 
-- **the last protocol number used** in the client's Счетоводство Плюс → 
-  `settings.numbering.last_used` (numbering in file order, or `by_date: true`);
+- **the last protocol number** in the client's Счетоводство Плюс — **for
+  every file, before building**, even when the client is known: the protocols
+  must go on from it with no gap or repeat, and the accountant may have made
+  protocols by hand since the last file. Never take it from the profile, the
+  history or an earlier conversation. It goes to `build.py --last-protocol`
+  (`0` when the client has none yet); the order is the file's, or the protocol
+  dates' with `settings.numbering.by_date: true`;
 - **the ground** of each invoice: services (most foreign subscriptions,
   software, advertising, transport between EU states) → `services` (к.14/к.15,
   confirmed); goods from an EU supplier → `vop` (к.13/к.15). `convert.py` sets
@@ -85,15 +92,25 @@ Ask **once**, all together, as да / не questions with proposals
   EU is 0% (чл.30), and its protocol is not settled
   (`references/open-questions.md`, item 2);
 - **the supplier's number**: its VAT number with the country prefix; a supplier
-  outside the EU with none gets the client's substitute number
-  (`references/general-truths.md` §4). `lookup.py ids --documents` checks the
+  outside the EU with none gets the client's substitute number, taken from the
+  current export of the program's report „Асоциирани ИН по ЗДДС към подсметки“
+  — ask for it every time, never from memory (`references/general-truths.md` §4). `lookup.py ids --documents` checks the
   formats offline; offer `lookup.py vat` (VIES) and run it when the user agrees.
   A number ending in `-EX` is a small-enterprise supplier that charges no VAT —
   ask (`references/open-questions.md`, item 2);
 - **the right to credit**: full (default), partial, none, or no дневник-покупки
   row (`absent`);
-- the protocol date (default: the invoice date), the folder, the operation
-  (default 459 „Самоначислен ДДС“), the format version (V2.0 default).
+- the protocol date: the invoice's, never earlier. For the invoices of an
+  earlier month the office's rule is the last day of the previous month,
+  numbered by date, so the numbers follow the dates in Счетоводство Плюс
+  (`earlier_date`, `numbering.by_date` — `references/protocol-grounds.md`).
+  Propose the dates for the month being worked on and confirm them for every
+  file;
+- the folder, the operation (default 459 „Самоначислен ДДС“), the format
+  version (V2.0 default);
+- the diary text (к.8, ≤30 characters — it goes to НАП as written): the
+  default „Самоначислен ДДС“, or a short description per protocol such as
+  „ДДС чл.82 - AI Anthropic“ (`references/operation-codes.md` §3).
 
 Grounds other than `services` are not yet confirmed with an accepted file:
 every such protocol builds with a warning — tell the user to look at the first
@@ -104,17 +121,19 @@ protocol, where the supplier is Bulgarian, needs `"force": true`.
 
 ```
 python "<skill-dir>/scripts/convert.py" "<source>" --as protocols --out "<work>/protokoli.documents.json"
-python "<skill-dir>/scripts/build.py" "<work>/protokoli.documents.json" --out "<work>/protokoli_<period>.txt" --clients "<work>/scheti-clients"
+python "<skill-dir>/scripts/build.py" "<work>/protokoli.documents.json" --last-protocol "<the last number, asked now>" --out "<work>/protokoli_<period>.txt" --clients "<work>/scheti-clients"
 ```
 
-Put the agreed numbering, folder, ground and credit into the profile's
-`protocols` settings (or the documents' `settings`) and build. Errors stop the
-file (a missing number, folder, supplier ДДС №) — fix and build again.
+Put the agreed folder, ground and credit into the documents' `settings` (or
+the profile's `protocols` settings) and build — the last protocol number only
+on the command line. Errors stop the file (no `--last-protocol`, a missing
+folder, a supplier ДДС №) — fix and build again.
 Credit notes from a foreign supplier become protocols with a negative base;
 say so.
 
 - **After the report** `build.py` prints:
-  - the accounts table („Сметки във файла“);
+  - the accounts table („Сметки във файла“) and the operations table
+    („Операции във файла“: codes, their names, the diary texts);
   - „Необичайно“ (`references/unusual.md`).
 
   It also writes the review workbook `<file>_pregled.xlsx` beside the `.txt`
@@ -139,11 +158,13 @@ the mapping or the profile, build again, and record the correction
 
 Follow `references/interaction.md` §5, in Bulgarian and briefly:
 1. where the `.txt` and the review workbook `<file>_pregled.xlsx` are;
-2. the protocol numbers used (first–last) — the client's next number is the
-   last plus one; the skipped Bulgarian suppliers;
+2. the protocol numbers used (first–last), as `build.py` printed them; the
+   skipped Bulgarian suppliers;
 3. the totals in both diaries (к.9/к.10, к.13–к.15 in sales; к.10/к.11 or
    к.12/к.13 or к.9 in purchases);
-4. **the accounts table** as `build.py` printed it („Сметки във файла“);
+4. **the accounts table** and **the operations table** as `build.py` printed
+   them; where the diary text only repeats the code's name, suggest a short
+   description (`references/operation-codes.md` §3), unless the client decided;
 5. what is unusual, as numbered да / не questions — or „Необичайно: нищо“;
 6. anything decided by default, to confirm;
 7. „Ако нещо не е наред — кажете кой документ и какво.“
@@ -153,7 +174,8 @@ Follow `references/interaction.md` §5, in Bulgarian and briefly:
 With the user's agreement update `scheti-clients/<ЕИК>/profile.json` →
 `protocols` (folder, operation, version, credit) and add a dated note per
 decided supplier („Anthropic, PBC → services, пълен ДК“), so next month's
-protocols need no questions. Remind the user the last number changes every month.
+protocols need no other questions. Never keep the last protocol number: the
+next file asks for it again.
 
 When the accountant says something is wrong — now or in a later conversation —
 ask what, the right treatment, why, and for whom it holds; fix it; record it
@@ -194,6 +216,7 @@ with `feedback.py add` (`references/interaction.md` §7).
 | a protocol field's exact meaning (`supplier`, `invoice`, `force`…) | `references/json-format.md` |
 | reading or saving the client profile; the protocols settings | `references/profile-format.md` |
 | accounts other than 4531/4532 (e.g. no right to credit) | `references/accounts.md` |
+| the operation code for an account; the diary text (к.8, goes to НАП) | `references/operation-codes.md` |
 | explaining an import file or a rejection | `references/import-file.md` |
 | anything not settled yet | `references/open-questions.md` |
 

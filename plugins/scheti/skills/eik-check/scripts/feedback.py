@@ -3,7 +3,7 @@
 
     python feedback.py add entry.json                  # one entry, written by Claude as JSON
     python feedback.py list [--client 201654603] [--json]
-    python feedback.py export [--out obratna-vrazka.xlsx] [--since 01.12.2026] [--anonymize]
+    python feedback.py export [--out obratna-vrazka.xlsx] [--since 01.12.2026] [--anonymize] [--hide текст …]
 
 When the accountant says something is wrong, Claude asks what the right
 treatment is, why, and whether it holds for this document, this client or all
@@ -26,6 +26,13 @@ An entry (JSON; only "what" is required):
 
 Kept in scheti-clients/_feedback/feedback.jsonl in the working folder (--root
 names the scheti-clients folder, as for clients.py).
+
+--anonymize is for a log that leaves the office: every client becomes
+„клиент 1, 2 …“ — in its own columns and wherever its name (whole, without
+the legal form, its first word, in Latin letters) or its ЕИК is in a text;
+file names become „файл 1, 2 …“; any other number of 9–13 digits (ЕИК, ДДС №,
+ЕГН, invoice) becomes „[номер]“. Names of partners and persons in the texts
+cannot be found by a script: read the export and hide them with --hide.
 """
 from __future__ import annotations
 
@@ -33,6 +40,7 @@ import argparse
 import datetime as _dt
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -125,19 +133,122 @@ def _day(iso):
         return None
 
 
-def export(root, out, since=None, anonymize=False):
+LEGAL_FORMS = {"ад", "еад", "оод", "еоод", "ет", "сд", "кд", "кда", "дззд", "ad", "ead", "ood", "eood", "et",
+               "ltd", "llc", "gmbh", "sa", "srl", "bv", "nv", "inc", "ag", "plc"}
+GENERIC_WORDS = {"фирма", "компания", "търговска", "дружество", "агенция", "група", "клиент"}
+# Words of a file name that say what the file is, not whose: the rest of a client's file
+# names (its short name, a town) is hidden like its name.
+FILE_WORDS = GENERIC_WORDS | {
+    "импорт", "експорт", "протоколи", "протокол", "покупки", "продажби", "приходи", "разходи", "преглед", "файл",
+    "дневник", "дневници", "фактури", "чуждестранни", "ддс", "месец", "общо", "справка", "нов", "нова", "ново",
+    "копие", "версия", "окончателен", "окончателна", "тест", "проба", "сметки", "счети", "счетоводство", "плюс",
+    "обратна", "връзка", "плъгин", "анонимна", "януари", "февруари", "март", "април", "май", "юни", "юли",
+    "август", "септември", "октомври", "ноември", "декември",
+    "import", "export", "protokoli", "pokupki", "prodazhbi", "prihodi", "razhodi", "pregled", "fail", "file",
+    "dnevnik", "fakturi", "copy", "final", "test", "new", "scheti", "plus", "obratna", "vrazka", "documents",
+    "mapping", "profile", "yanuari", "fevruari", "mart", "april", "may", "yuni", "yuli", "avgust", "septemvri",
+    "oktomvri", "noemvri", "dekemvri", "eur", "bgn", "usd", "gbp", "chf", "txt", "xlsx", "json", "csv", "pdf"}
+TRANSLIT = {"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ж": "zh", "з": "z", "и": "i", "й": "y",
+            "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+            "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sht", "ъ": "a", "ь": "y", "ю": "yu", "я": "ya"}
+FILE_NAME = re.compile(r"[^\s\"'„“”«»()\[\]<>|,;]+\.(?:txt|xlsx|xlsm|xls|csv|json|pdf|xml|docx|doc)\b", re.IGNORECASE)
+NUMBER = re.compile(r"(?<!\w)(?:[A-Za-z]{2})?(\d{9,13})(?!\w)")
+TEXT_FIELDS = ("document", "field", "what", "correct", "reason", "done")
+
+
+def _latin(text):
+    return "".join(TRANSLIT.get(ch.lower(), ch) for ch in text)
+
+
+def name_variants(name):
+    """How a client's name may stand in a text: whole, without the legal form, each
+    of its words of 4 letters or more (not a generic one), its initials (3 or more),
+    and each in Latin letters."""
+    name = " ".join(re.sub(r"[„“”\"«»]", " ", str(name or "")).split())
+    core = [w.strip(".,") for w in name.split(" ") if w.strip(".,").casefold() not in LEGAL_FORMS]
+    core = [w for w in core if w]
+    found = {name, " ".join(core)}
+    found |= {w for w in core if len(w) >= 4 and w.casefold() not in GENERIC_WORDS}
+    if len(core) >= 3:
+        found.add("".join(w[0] for w in core).upper())
+    found |= {_latin(v) for v in list(found)}
+    return {v for v in found if len(v) >= 3 and v.casefold() not in GENERIC_WORDS}
+
+
+def file_words(name):
+    """The words of a file name that are not about the file's kind (a short name, a town)."""
+    stem = os.path.splitext(os.path.basename(str(name or "")))[0]
+    return {t for t in re.split(r"[\W\d_]+", stem) if len(t) >= 3 and t.casefold() not in FILE_WORDS}
+
+
+class _Anonymizer:
+    """Clients → „клиент N“, files → „файл N“, numbers → „[номер]“, the texts to hide → „[скрито]“."""
+
+    def __init__(self, root, hide=()):
+        self.root, self.hide = root, [h for h in (str(x).strip() for x in hide) if h]
+        self.labels, self.eiks, self.names, self.files = {}, {}, {}, {}
+
+    def client(self, eik, name, files=()):
+        key = eik or name
+        if not key:
+            return ""
+        label = self.labels.setdefault(key, f"клиент {len(self.labels) + 1}")
+        for f in files:
+            for w in file_words(f):
+                self.names.setdefault(w.casefold(), label)
+        names = [name] if name else []
+        if eik:
+            self.eiks[eik] = label
+            try:
+                import clients
+                names += clients.client_names(self.root, eik, clients.load_history(self.root, eik),
+                                              clients._read_json(os.path.join(self.root, eik, "profile.json")))
+            except Exception:       # the registry is a help here, never a reason to fail
+                pass
+        for n in names:
+            for v in name_variants(n):
+                self.names.setdefault(v.casefold(), label)
+        return label
+
+    def file(self, name):
+        key = os.path.basename(name).casefold()
+        if key not in self.files:
+            self.files[key] = f"файл {len(self.files) + 1}{os.path.splitext(key)[1]}"
+        return self.files[key]
+
+    def text(self, s):
+        if not s:
+            return s
+        s = FILE_NAME.sub(lambda m: self.file(m.group(0)), s)
+        for h in self.hide:
+            s = re.sub(re.escape(h), "[скрито]", s, flags=re.IGNORECASE)
+        for v, label in sorted(self.names.items(), key=lambda kv: -len(kv[0])):
+            tail = r"\w{0,3}" if " " not in v else ""        # „Алфата“, „Алфа-та“ — the article
+            s = re.sub(rf"(?<!\w){re.escape(v)}{tail}(?!\w)", label, s, flags=re.IGNORECASE)
+        s = re.sub(r"(клиент \d+)(?:\s+\1(?!\d))+", r"\1", s)        # „АБВ Ямбол“ → one label, not two
+        return NUMBER.sub(lambda m: f"[ЕИК на {self.eiks[m.group(1)]}]" if m.group(1) in self.eiks else "[номер]", s)
+
+
+def export(root, out, since=None, anonymize=False, hide=()):
     import xlsx_writer as X
     entries = load(root)
     if since:
         entries = [e for e in entries if (_day(e.get("at")) or _dt.datetime.min).date() >= since]
     rows = [_flat(e) for e in entries]
-    if anonymize:
-        names = {}
+    if anonymize or hide:
+        an = _Anonymizer(root, hide)
+        if anonymize:
+            files_of = {}
+            for r in rows:
+                files_of.setdefault(r["client_eik"] or r["client_name"], []).append(r["file"])
+            for r in rows:
+                files = files_of.get(r["client_eik"] or r["client_name"], ())
+                r["client_eik"], r["client_name"] = "", an.client(r["client_eik"], r["client_name"], files)
+            for r in rows:
+                r["file"] = an.file(r["file"]) if r["file"] else ""
         for r in rows:
-            key = r["client_eik"] or r["client_name"]
-            if key:
-                names.setdefault(key, f"клиент {len(names) + 1}")
-                r["client_eik"], r["client_name"] = "", names[key]
+            for k in TEXT_FIELDS + (() if anonymize else ("file",)):
+                r[k] = an.text(r[k]) if anonymize else _hide_only(an, r[k])
     wb = X.Workbook()
     head = wb.style(bold=True, fill="D9E1F2", wrap=True, valign="top", border_bottom=True)
     wrap = wb.style(wrap=True, valign="top")
@@ -166,7 +277,9 @@ def export(root, out, since=None, anonymize=False):
     for k, v in (("Записи", f"{len(rows)} — " + ", ".join(f"{t}: {n}" for t, n in counts.items() if n)),
                  ("Изведено", _dt.datetime.now().strftime("%d.%m.%Y %H:%M") + f" · плъгин scheti {E.plugin_version()}"),
                  ("От дата", E.fmt_date(since) if since else "всички"),
-                 ("Клиенти", "заменени с „клиент 1, 2…“" if anonymize else
+                 ("Клиенти", "заменени с „клиент 1, 2…“, и в текстовете; файловете — „файл 1, 2…“; номерата "
+                  "от 9–13 цифри — „[номер]“. Имена на контрагенти и лица в текстовете скриптът не намира сам: "
+                  f"скрити ръчно (--hide) — {len(hide)}." if anonymize else
                   "с имена и ЕИК — файлът е за вътрешно ползване в офиса")):
         wn.append([k, v], styles=[bold, wrap])
     wn.widths.update({1: 16, 2: 90})
@@ -176,6 +289,12 @@ def export(root, out, since=None, anonymize=False):
         json.dump({"format": "scheti-feedback/1", "plugin": E.plugin_version(), "anonymized": anonymize,
                    "entries": rows}, f, ensure_ascii=False, indent=1)
     return out, json_path, len(rows)
+
+
+def _hide_only(an, s):
+    for h in an.hide:
+        s = re.sub(re.escape(h), "[скрито]", s or "", flags=re.IGNORECASE)
+    return s
 
 
 def main(argv=None):
@@ -196,7 +315,10 @@ def main(argv=None):
     p = sub.add_parser("export", help="Excel (и .json) за разработчика")
     p.add_argument("--out", help="по подразбиране obratna-vrazka_<дата>.xlsx в текущата папка")
     p.add_argument("--since", help="само от тази дата (дд.мм.гггг)")
-    p.add_argument("--anonymize", action="store_true", help="без имена и ЕИК на клиентите")
+    p.add_argument("--anonymize", action="store_true",
+                   help="без имената и ЕИК на клиентите, без имената на файловете и без номерата")
+    p.add_argument("--hide", action="append", default=[], metavar="ТЕКСТ",
+                   help="текст, който да не излиза (име на контрагент, лице…); може няколко пъти")
     p.add_argument("--root")
     args = ap.parse_args(argv)
     root = os.path.abspath(args.root) if args.root else clients.find_root(os.getcwd())
@@ -228,7 +350,7 @@ def main(argv=None):
         elif args.command == "export":
             since = E.to_date(args.since, "--since") if args.since else None
             out = args.out or os.path.join(os.getcwd(), f"obratna-vrazka_{_dt.date.today():%Y-%m-%d}.xlsx")
-            path, json_path, n = export(root, out, since, args.anonymize)
+            path, json_path, n = export(root, out, since, args.anonymize, args.hide)
             print(f"Изведени {n} записа: {os.path.abspath(path)} (и {os.path.basename(json_path)})")
     except E.InputError as e:
         print(f"Грешка: {e}")

@@ -34,6 +34,7 @@ from decimal import Decimal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scheti_engine as E  # noqa: E402
 import insights  # noqa: E402
+import operations  # noqa: E402
 import xlsx_writer as X  # noqa: E402
 
 MAX_SOURCE_ROWS = 20000
@@ -502,6 +503,28 @@ def _accounts_sheet(wb, st, insight):
     return ws
 
 
+def _operations_sheet(wb, st, insight):
+    ws = wb.add_sheet("Операции")
+    ws.append(["статия", "код", "наименование в програмата", "текст в дневника (к.8 → НАП)", "сметки",
+               "документи", "бележка", "кои документи"], style=st.head)
+    for r in insight.get("operations") or []:
+        ws.append([operations.STATEMENT_TITLES[r["statement"]], r["code"], r["name"] or None,
+                   operations.text_cell(r), ", ".join(r["accounts"]) or None, r["docs"],
+                   "; ".join(r["notes"]) or None, insights._list(r["documents"], 12)],
+                  styles=[None, st.bold, None, st.bold, None, None, st.warn if r["notes"] else None, None])
+    ws.freeze = "A2"
+    ws.filter = (1, 1, 8)
+    ws.widths.update({1: 9, 2: 7, 3: 34, 4: 34, 5: 14, 6: 11, 7: 40, 8: 60})
+    ws.skip()
+    for line in ("Кодът е от „Счетоводни операции“ на Счетоводство Плюс — обичайно първите три цифри на сметката.",
+                 "Текстът в дневника (к.8 „вид на стоката/услугата“) не е наименованието на кода: в дневника и в "
+                 "НАП отива той, до 30 символа. Кратко описание на стоката или услугата е по-ясно от общото "
+                 "наименование на операцията."):
+        row = ws.append([line], style=st.note)
+        ws.merge(row, 1, row, 8)
+    return ws
+
+
 def _fields_sheet(wb, st):
     ws = wb.add_sheet("Полета")
     ws.append(["ред", "поле", "какво е"], style=st.head)
@@ -548,6 +571,7 @@ def write_review(path, txt, txt_name=None, documents=None, result=None, source_f
     if insight is None:
         insight = insights.analyse(txt, result.kind if result is not None else None, parsed["bulstat"])
     _accounts_sheet(wb, st, insight)
+    _operations_sheet(wb, st, insight)
 
     counts = None
     src_path = source_file or source.get("file")
@@ -590,6 +614,8 @@ def write_review(path, txt, txt_name=None, documents=None, result=None, source_f
         "сумите са с десетична запетая, без нули накрая.",
         "„Сметки“: всяка сметка във файла — страна, документи, сума и от кои групи са контрагентите (България, "
         "ЕС, извън ЕС). Под нея — необичайното, всяко с въпрос за потвърждение.",
+        "„Операции“: всеки код на операция във файла, наименованието му в програмата и текстът в дневника "
+        "(к.8) — той отива в НАП.",
         "„Източник“: редовете от файла на клиента на същите места. Последната колона казва в кой документ е "
         "отишъл редът. Жълто: ред с данни, който не е в нито един документ — проверете го. Червено: документ, "
         "който не е записан.",

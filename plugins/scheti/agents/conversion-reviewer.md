@@ -24,8 +24,10 @@ check. Run the scripts with `python` and full paths.
 
 1. The script's checks:
    `python <scripts>/insights.py "<file>.txt" --clients "<scheti-clients>" --json`
-   It returns the accounts booked (with the partners' groups) and the U-items
-   of `<references>/unusual.md` §1.
+   It returns the accounts booked (with the partners' groups), the operations
+   (code, the program's name, the diary text — `<references>/operation-codes.md`)
+   and the U-items of `<references>/unusual.md` §1. Report a diary text that
+   only repeats the code's name, unless the client's profile notes settle it.
 2. What only a reader can see: `<references>/unusual.md` §2. Check those points
    against the documents JSON (counterparties, lines, dates, rates, the
    `source_rows`) and the source:

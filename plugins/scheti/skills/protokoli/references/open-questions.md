@@ -69,6 +69,17 @@ With `diary_rule: vba` (default) the rules are the licensed module's (VBA).
 With `diary_rule: ai` a document mixing treatments becomes „различна основа“
 (ДДС вид 3, STTV 9) — the AI lane's placeholder until confirmed samples exist.
 
+An amount outside VAT on an invoice (a donation, a third party's fee) is a line
+with `treatment: not-in-diary` in the same document — one statement, one
+партида of the supplier. A second statement on the supplier's account opens a
+new партида (tested by the office). With full-credit lines beside it, the
+office's tested diary row is ДДС вид 1, „различна основа“ T, STTV 0; the
+licensed module's rules write ДДС вид 0, STTV 9 — same amounts. Tell the user
+when a file has such a document.
+
+`insights.py` U-12 asks about every purchase with and without credit in one
+document. In a real month an office entered such invoices by hand.
+
 ## 4. Sales — a document with lines of different signs
 
 An invoice that deducts an advance (positive and negative lines) is refused:
@@ -148,14 +159,17 @@ before you make it.
 
 The rules are in `general-truths.md`. These details are not settled yet:
 
-- **numbers outside the EU**: the suffix pattern the office adds to the fifteen
-  nines, and what Счетоводство Плюс writes into НАП's ledger file for a
-  suffixed number. Ask the user for the partner's number; never invent a
-  pattern;
+- **numbers outside the EU**: the scheme is the client's and the numbers come
+  from the program's current report „Асоциирани ИН по ЗДДС към подсметки“
+  (`general-truths.md` §4). The plugin has no reader for the report yet: read
+  it with `inspect_input.py`, propose, and let the user confirm every number.
+  Never invent a scheme;
 - **individuals**: the number of the shared „Физически лица“ sub-account, and
   whether purchases from individuals go into the ledger (к.9);
 - **sub-account types**:
-  - how far „do not mix types“ goes;
+  - as a rule a partner's sub-account has its account's type
+    (`general-truths.md` §7): ask the type once per account of the client;
+    which partners are kept otherwise comes from the client's партиди;
   - which currency type the office uses (`PV`, `PU`, `PW`…);
   - whether the currency code follows the letters as the unit of measure;
 - **accounts per group and per currency**: whether the office has standard

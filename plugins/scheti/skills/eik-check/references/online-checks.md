@@ -15,7 +15,7 @@ Do not change a document because of it without the accountant's word.
 | Is the number well-formed (format, check digit, kind)? | offline | `lookup.py ids` |
 | Is an EU or Bulgarian VAT number valid now, and whose is it? | VIES, the European Commission | `lookup.py vat` |
 | Does a Bulgarian company exist, is it active, since when is it VAT-registered? | finansi.bg, papagal.bg — for a person to open | links in `lookup.py vat` |
-| A currency's rate on a day; an amount in euro | БНБ (bnb.bg): the ECB's reference rates | `lookup.py rate` |
+| A currency's rate on a day; an amount in euro | БНБ's tables (the ECB's reference rates), read from kik-info.com and checked with the ECB | `lookup.py rate` |
 
 ## Contents
 1. Rules
@@ -23,7 +23,7 @@ Do not change a document because of it without the accountant's word.
 3. Numbers offline
 4. VIES
 5. Bulgarian companies — finansi.bg and papagal.bg
-6. Exchange rates — БНБ
+6. Exchange rates — БНБ's tables, checked with the ECB
 7. What to tell and keep
 
 ## 1. Rules
@@ -35,20 +35,24 @@ Do not change a document because of it without the accountant's word.
   - A person's VAT number (`BG` + 10 digits) goes to VIES only.
   - The script enforces both. Without the script, keep to them yourself.
 - **One request at a time, about a second apart.** VIES answers bursts with
-  `MS_MAX_CONCURRENT_REQ`. bnb.bg blocks the computer for a while. Never split a
-  list between parallel sub-agents: give one `lookup.py` call the whole list.
+  `MS_MAX_CONCURRENT_REQ`; kik-info.com's terms forbid flooding it. Never split
+  a list between parallel sub-agents: give one `lookup.py` call the whole list.
 - **No automated access to finansi.bg or papagal.bg** (§5). Give the
   accountant the link.
 - **An answer holds at the moment of the check.** VIES says whether a number is
   valid now, not on the invoice date. Keep the time of the check (§7).
 - **No network, or a service down**: say so and give the links. Never guess a
   validity or a rate.
-- **The script cannot connect** — the Claude app's code environment may allow
-  only some sites:
+- **The script cannot connect** — the Claude app's code environment (or the
+  office's network) may allow only some sites. The script's message names the
+  site and the ones to allow: kik-info.com, data-api.ecb.europa.eu (rates),
+  ec.europa.eu (VIES). Tell the user, once, who can allow them (the app's
+  network settings for code, or the office's IT). Meanwhile:
   - With a web tool that opens a URL, open the same calls yourself: the VIES
-    `GET` (§4) and БНБ's one-day XML (§6). Keep the same rules — one at a time,
-    no personal numbers, never finansi.bg or papagal.bg. Copy a rate digit for
-    digit, and give the user the URL you read it from.
+    `GET` (§4), kik-info.com's page of the day and the ECB's CSV (§6). Keep the
+    same rules — one at a time, no personal numbers, never finansi.bg or
+    papagal.bg. Take the table's date from the page's title, copy a rate digit
+    for digit, compare it with the ECB's, and give the user the URLs you read.
   - Without one, give the user the links; VIES has a page for people:
     `https://ec.europa.eu/taxation_customs/vies/`.
 
@@ -57,7 +61,7 @@ Do not change a document because of it without the accountant's word.
 ```
 python "<skill-dir>/scripts/lookup.py" ids <number>… | --documents <file>.documents.json
 python "<skill-dir>/scripts/lookup.py" vat <number>… | --documents <file> [--requester BG…] [--max 100]
-python "<skill-dir>/scripts/lookup.py" rate USD 07.12.2026 05.12.2026:1250.00 [--from-eur] [--cache <folder>]
+python "<skill-dir>/scripts/lookup.py" rate USD 07.12.2026 05.12.2026:1250.00 [--from-eur] [--cache <folder>] [--source ecb]
 ```
 
 - `--documents` takes every partner of a documents file: the counterparty of
@@ -66,9 +70,13 @@ python "<skill-dir>/scripts/lookup.py" rate USD 07.12.2026 05.12.2026:1250.00 [-
 - `--json` prints one JSON document for a sub-agent to read.
 - `rate`: a day may carry `:amount`. The amount is in the currency and comes
   back in euro; with `--from-eur` it goes the other way.
-- `--cache <folder>` keeps БНБ's tables. A month's days are then asked once
+- `--cache <folder>` keeps the tables read from kik-info.com, and which table
+  each past day got (`rate-tables.json`). A month's days are then asked once
   across runs. Use `scheti-clients/_rates` in the working folder: rates are
-  public, not client data.
+  public, not client data. A `bnb-tables.json` there is from version 0.2.0 and
+  is no longer read.
+- `--source ecb` takes the ECB's own rates instead (§6) — only when the
+  accountant asks.
 - `--requester` is the client's own VAT number. VIES then returns a consultation
   number (§4). Not tried yet with a real requester.
 - Exit code 0: every number or day got an answer. 1: some got none (network, a
@@ -201,7 +209,7 @@ pastes.
 
 The pages also name managers and owners. Never copy them into notes or logs.
 
-## 6. Exchange rates — БНБ
+## 6. Exchange rates — БНБ's tables, checked with the ECB
 
 **The law.** From 1 January 2026, ЗДДС чл.26, ал.6: a tax base in a foreign
 currency is converted at the last exchange rate the European Central Bank
@@ -212,37 +220,48 @@ currencies, each currency's rate to the euro is used.
 Bulgarian time, БНБ publishes the ECB's reference rates as its table. The
 numbers are the same: all 234 days of 2026 that both have are identical.
 
+**Where the script reads them.** bnb.bg's protection refuses automated
+requests, so the script reads БНБ's tables from **kik-info.com**, a Bulgarian
+reference site that republishes them. Every rate it uses is then checked
+against the ECB's own (one request per run). A rate that differs is refused,
+not used. On 2026-12-14, on all 13 table days compared, the 29 currencies on
+kik-info.com equalled the ECB's.
+
 **The rule the plugin uses** — the office's web application's, and so the
 office's choice: a document takes the БНБ table in force on its date. That is
 the day's own table, or else the closest earlier one, up to 14 days back:
 
 - a weekend: Friday's;
 - a Bulgarian holiday: the working day's before — **the office's rule**
-  (decided 2026-12-11): on a holiday the last rate published is used;
+  (decided 2026-12-11): on a holiday the last rate published is used. The
+  script also tells the ECB's own rate of that day, in a note;
 - today before about 17:00: yesterday's — the script says so; check again
-  after 17:00.
+  after 17:00;
+- a day in the future: refused (kik-info.com would show the last table).
 
 **Converting.** A rate is units of the currency for one euro (USD 1.0855).
 
 - Currency → euro: amount **÷** rate, to the cent, half away from zero. This
   is how AI Accounting converts; it was checked to the cent on real exports.
 - Euro → currency: amount × rate.
-- Never multiply by БНБ's column „Евро за единица чуждестранна валута“: it is
-  rounded. 10 000 USD ÷ 1.0855 = 9 212.34 €, but × 0.9212 = 9 212.00 €.
+- Never multiply by the reverse rate (kik-info.com's „Обратен курс“, БНБ's
+  „Евро за единица чуждестранна валута“): it is rounded. 10 000 USD ÷ 1.0855 =
+  9 212.34 €, but × 0.9212 = 9 212.00 €.
 - Leva: the fixed 1.95583, no table. Base and VAT each converted, to the cent
   (`open-questions.md`, item 10).
 
-**Before 2026** БНБ's tables are in leva: leva for 1, 10, 100 or 1000 units
-(`RATIO`). The script gives the amount in leva, and the rate per euro through
-1.95583.
+**Before 2026** БНБ's tables are in leva: leva for 1, 10, 100 or 1000 units.
+The script gives the amount in leva, and the rate per euro through 1.95583.
+These are БНБ's own rates: the ECB cannot check them.
 
 **Where БНБ and the ECB part.**
 
 - On a Bulgarian holiday (2026: 02.01, 03.03, 10.04, 13.04, 06.05, 25.05,
   07.09, 22.09…) the ECB fixes a rate and БНБ publishes none. The plugin takes
-  the day before.
+  the day before, and its note gives the ECB's rate of the day.
 - On the ECB's own holidays (01.01, and Good Friday and Easter Monday of the
-  Western Easter: 03.04 and 06.04 in 2026) БНБ repeats the last ECB rate.
+  Western Easter: 03.04 and 06.04 in 2026) БНБ repeats the last ECB rate. The
+  check finds it equal.
 
 The office decided (2026-12-11): on a day without a БНБ table, the last
 published table — not the ECB's rate of that day. Which date's rate applies
@@ -256,35 +275,51 @@ writes the client's table back with the rate, the table date and the new
 amount beside each row. Single amounts: `lookup.py convert USD:1250.00:07.12.2026
 --to GBP`. Into leva before 2026: БНБ's own leva rate.
 
-**bnb.bg's calls** (`https://www.bnb.bg/Statistics/StExternalSector/StExchangeRates/StERForeignCurrencies/index.htm`):
+**kik-info.com's page** (`https://kik-info.com/spravochnik/currency-rates.php?date=07.12.2026`):
 
-| call | query string | answer |
-|------|--------------|--------|
-| one day (what the script uses) | `?downloadOper=true&group1=first&firstDays=07&firstMonths=12&firstYear=2026&search=true&showChart=false&showChartButton=false&type=XML` | XML, below; a day without a table: an HTML page „Няма данни по избраните критерии“ |
-| a period, some currencies | `?downloadOper=true&group1=second&periodStartDays=01&periodStartMonths=12&periodStartYear=2026&periodEndDays=10&periodEndMonths=12&periodEndYear=2026&valutes=USD&valutes=GBP&search=true&showChart=false&showChartButton=false&type=CSV` | CSV: a title line, `Период, Код, Валута за 1 евро, Евро за единица валута`, then a line per day: `07.12.2026, USD, 1.0865, 0.9204, GBP, …` |
-| the latest table | `?download=xml&search=&lang=BG` (also `csv`, `pdf`, `MS-Excel`) | the newest table |
+- One page per day, UTF-8, no key. It shows the table in force on that day:
+  the day's own, or else the last one before it — on a weekend, a holiday,
+  today before БНБ's table, and on a future day too.
+- **The title names the table's date**: „Валутни курсове за 04.12.2026“ on the
+  page of 06.12.2026. The script takes the date from there, never from the day
+  asked.
+- One table. Columns: „Валута“ (a flag and the name), „КОД“, the rate —
+  „Евро (EUR)“, units of the currency for one euro, since 2026; „Лева (BGN)“,
+  leva for the units, before — then „Обратен курс“, „За единици валута“,
+  „Разлика“.
+- Not rates: the euro's own row in the leva tables, and a currency listed with
+  zeros (the ruble since 2022).
+- The script refuses a page it does not fully understand: no date in the
+  title, other columns, an unreadable number, rates the wrong way round, too
+  few rows.
+- Its terms of use reserve the site's content, databases included, and forbid
+  flooding it. The script asks one page a second and only for the days it
+  needs, keeps the tables (`--cache`), takes only the rates, and names the
+  source.
 
-- A period may span about three months: a year is refused. It cannot cross
-  01.01.2026, because the euro and the leva tables are apart.
-- **The XML** is a `ROWSET` of `ROW`s.
-  - The first `ROW` (`GOLD` 0) is the header. `TITLE` ends with the date. The
-    label over `RATE` is „Чуждестранна валута за едно евро“ since 2026 and
-    „Лева (BGN)“ before.
-  - Every currency is a `ROW` with `GOLD` 1: `CODE`, `NAME_`, `RATE`,
-    `REVERSERATE`, `CURR_DATE`, and `RATIO` in the leva tables. `GOLD` 2 is
-    gold.
-- **The site's protection.** A burst gets a page „This page can't be displayed
-  … incident ID“. Stop, and try again after about 20 minutes.
+**The ECB** — the law's source, and the check:
 
-**The ECB itself** — the law's source, the same numbers:
-
+- `https://data-api.ecb.europa.eu/service/data/EXR/D..EUR.SP00.A?startPeriod=2026-11-09&endPeriod=2026-12-07&format=csvdata&detail=dataonly`:
+  every currency, every day of the span, as CSV — `CURRENCY`, `TIME_PERIOD`,
+  `OBS_VALUE` (units for one euro). A span without a rate: HTTP 404 „No
+  results found“. One request covers a run.
 - `https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml`, and
-  `…/eurofxref-hist-90d.xml` for the last 90 days;
-- `https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?startPeriod=2026-12-01&endPeriod=2026-12-10&format=csvdata`
-  (`TIME_PERIOD`, `OBS_VALUE`).
+  `…/eurofxref-hist-90d.xml` for the last 90 days.
+- **The check.** БНБ's table of a day must equal the ECB's last rate on or
+  before that day. A difference: the rate is refused („не е като на ЕЦБ —
+  проверете ръчно“). The ECB not answering: the rates are used, marked „не е
+  сверен с ЕЦБ“.
+- **`--source ecb`** takes the ECB's rates themselves: its last rate on or
+  before the day. On a Bulgarian holiday that is the ECB's rate of the day,
+  not БНБ's last table, so it departs from the office's rule. Use it only when
+  the accountant asks, or when kik-info.com does not answer and the accountant
+  agrees.
 
-Use it only when the accountant asks, or when БНБ is down and the accountant
-agrees.
+**bnb.bg** itself is for a person to open:
+`https://www.bnb.bg/Statistics/StExternalSector/StExchangeRates/StERForeignCurrencies/index.htm`.
+Its protection answers automated requests with „This page can't be displayed
+… incident ID“ and blocks the computer for a while, so the script does not ask
+it.
 
 ## 7. What to tell and keep
 
@@ -294,7 +329,7 @@ agrees.
   - names that differ from VIES's;
   - what was not checked, and why;
   - for every converted amount, the rate, the table's date and why it is that
-    day's.
+    day's, and whether it was checked with the ECB.
 - **A consultation number** (VIES with `--requester`) is the client's evidence
   for a ВОД. Give it to the accountant with the date.
 - **In the client profile notes** keep only what the accountant decided, with
