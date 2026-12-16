@@ -27,9 +27,8 @@ Read `references/interaction.md` once per conversation.
 
 All in `scripts/` next to this file — `<skill-dir>` below is this skill's base
 directory, shown when the skill loads. Python 3.8+ (`python` or `python3`),
-nothing to install (`.xls` needs `xlrd`, or save the file as `.xlsx`). Run them
-with the full path; keep working files in the user's folder, never in the skill
-folder.
+nothing to install. Run them with the full path; keep working files in the
+user's folder, never in the skill folder.
 
 | script | does |
 |--------|------|
@@ -38,6 +37,7 @@ folder.
 | `build.py documents.json --out <file>.txt` | documents → the import file; prints the report, reads the file back to check it |
 | `check_import.py <file>.txt [--documents] [--compare other.txt]` | explain or check any import file |
 | `lookup.py ids\|vat\|rate …` | partners' numbers: format and check digit offline, validity in VIES; БНБ's exchange rate for a day (`references/online-checks.md`) |
+| `partners.py propose\|apply …` | the number Счетоводство Плюс has for a supplier outside the EU, from its current report (step 4) |
 | `review.py <file>.txt` | the review workbook of any import file — build.py writes it itself (`references/import-file.md`) |
 | `insights.py <file>.txt` | the accounts and the operations the file books, and what is unusual — build.py prints them itself (`references/unusual.md`) |
 | `operations.py list [текст]` / `propose <сметки>` | the program's operation codes; the usual code for an account, with its name (`references/operation-codes.md`) |
@@ -105,14 +105,19 @@ as the accounting date, a treatment that looks wrong). For any other source, ask
   (`references/purchases-diary.md` §6). Imports, invoices carrying another
   country's VAT and foreign suppliers registered in Bulgaria are **not settled
   yet** (`references/open-questions.md`, item 1): keep the default, say so, and
-  record what the user decides. A supplier outside the EU with no VAT number
-  gets the client's substitute number: ask for the current export of the
-  program's report „Асоциирани ИН по ЗДДС към подсметки“ every time and take
-  the numbers from it, never from memory (`references/general-truths.md` §4).
+  record what the user decides. A supplier outside the EU is in the program
+  under a number of its own: ask now for the current export of the report
+  „Асоциирани ИН по ЗДДС към подсметки“ — for every file, never from memory
+  (step 4; `references/general-truths.md` §4).
   A source with Bulgarian and foreign suppliers becomes two purchase files
   (`references/general-truths.md` §8).
 
 Never guess silently — a wrong treatment changes the VAT the client deducts.
+A document whose VAT is 20%, 9% or 0% of its base gets one treatment
+throughout. VAT that fits none of these means mixed treatments (a part without
+VAT, two rates) or a wrong amount: build the parts from the source's rows if it
+has them, otherwise ask — an office enters such a document by hand
+(`references/general-truths.md` §10; `build.py` asks it as U-13).
 
 ### 4. Convert and compare with the source
 
@@ -125,6 +130,23 @@ Compare the totals (base, VAT, total, per treatment) with the source's own total
 left out — a missing invoice is the worst outcome. Fix and convert again until
 they agree.
 
+**Suppliers the program would not know**: no number, or one that is neither
+Bulgarian nor an EU VAT number — an American EIN, a Chinese code, nine digits
+that are no ЕИК. Left so, the supplier is opened a second time, and one with
+nine digits or no number is booked as Bulgarian, with a row in the дневник.
+With the current report:
+
+```
+python "<skill-dir>/scripts/partners.py" propose "<work>/pokupki.documents.json" --report "<справката>" --out "<work>/nomera.json"
+python "<skill-dir>/scripts/partners.py" apply "<work>/nomera.json" "<work>/pokupki.documents.json" --accept намерен 4 7 --set 5=<номер> --remember
+```
+
+`propose` changes nothing. Show its tables and ask its questions: one да for all
+that are „намерен“, one for each that is „вероятен“ or „нов“. `apply` writes the
+accepted numbers; `--remember` keeps the names that differ, never the numbers.
+When the same invoices get протоколи, give both documents files to both
+commands.
+
 ### 5. Build
 
 ```
@@ -132,7 +154,10 @@ python "<skill-dir>/scripts/build.py" "<work>/pokupki.documents.json" --out "<wo
 ```
 
 - **Errors**: no file is written. Fix the cause and build again; `--skip-invalid`
-  only with the user's agreement, listing what was left out.
+  only with the user's agreement, listing what was left out. A Bulgarian
+  supplier's invoice number with letters is an error: Счетоводство Плюс refuses
+  it. Ask for the 10-digit number on the invoice itself, or leave the document
+  to be entered by hand.
 - **Warnings**: explain those that matter — a credit note given with positive
   amounts (written negative), a document date after its tax period, duplicates,
   names cut to 30 characters, characters Windows-1251 lacks.
@@ -211,6 +236,7 @@ with `feedback.py add` (`references/interaction.md` §7).
 - Client data stays on the user's machine: do not upload sources or results.
 
 - **The other skills**:
+  - banka — the bank statement: payments that close these invoices;
   - eik-check — only check the partners of a file;
   - valuta — convert amounts between currencies;
   - klienti — the clients worked with, and their Сметкоплан;

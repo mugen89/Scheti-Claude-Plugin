@@ -1,6 +1,6 @@
 ---
 name: klienti
-description: Shows and keeps the office's clients the plugin has worked with — every client by its ЕИК, with the import files made (продажби, покупки, протоколи), the accounts each client books, its profile and decisions, its Сметкоплан and the feedback recorded — from the scheti-clients folder in the working folder. Also imports a client's Сметкоплан (chart of accounts) so later conversions are checked against it. Use it whenever an accountant asks „кои клиенти сме обработвали“, „покажи клиентите“, „какво сме правили за фирма …“, „какви сметки ползва клиентът“, „ето сметкоплана на клиента“, or wants to see or correct what the plugin remembers about a client — even without naming the plugin.
+description: Shows and keeps the office's clients the plugin has worked with — every client by its ЕИК, with the import files made (продажби, покупки, протоколи, банка), the accounts each client books, its profile and decisions, its Сметкоплан and the feedback recorded — from the scheti-clients folder in the working folder. Also imports a client's Сметкоплан (chart of accounts) so later conversions are checked against it. Use it whenever an accountant asks „кои клиенти сме обработвали“, „покажи клиентите“, „какво сме правили за фирма …“, „какви сметки ползва клиентът“, „ето сметкоплана на клиента“, or wants to see or correct what the plugin remembers about a client — even without naming the plugin.
 ---
 
 # Клиентите — кои са, какво е правено, сметкоплан
@@ -10,6 +10,7 @@ working folder's `scheti-clients/`:
 - the profile (accounts, folder, operations, decisions);
 - every import file made, with the accounts it booked;
 - the client's Сметкоплан;
+- whose the IBANs in its bank statements are;
 - the feedback recorded.
 
 This skill shows and maintains those records. The ЕИК is the key: it is the
@@ -69,7 +70,7 @@ nearest one in the current folder or up to 3 folders above.
 - Every conversion records itself when `build.py` runs with
   `--clients "<work>/scheti-clients"` (`references/interaction.md` §6).
 - No client data leaves the computer.
-- To convert for a client: prihodi, razhodi, protokoli. To check partners:
+- To convert for a client: prihodi, razhodi, protokoli, banka. To check partners:
   eik-check. Feedback: obratna-vrazka.
 
 ## References

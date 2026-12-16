@@ -15,9 +15,11 @@ The unusual things (references/unusual.md) are what a script can see in the
 file — the same account for Bulgarian and foreign partners, a sales file that
 books an expense, a ledger column that does not fit the partner's group, an
 invoice with a negative amount, an account missing from the client's
-Сметкоплан, a document recorded in an earlier month, an invoice number that is
-not 10 digits, a purchase with and without tax credit. Each is a question for the accountant (a yes/no question comes
-with it), not an error: the file is written as it is.
+Сметкоплан, a document recorded in an earlier month (with that month's
+declaration deadline), an invoice number that is not 10 digits, a purchase
+with and without tax credit, VAT that is not 0%, 9% or 20% of its base. Each
+is a question for the accountant (a yes/no question comes with it), not an
+error: the file is written as it is.
 
 The operations table (operations.py): every operation code the file uses, the
 program's name of it, the text of the diary rows (к.8 — it goes to НАП) and the
@@ -28,6 +30,7 @@ build.py prints all three under its report and puts them in the review workbook.
 from __future__ import annotations
 
 import argparse
+import datetime as _dt
 import json
 import os
 import re
@@ -44,7 +47,7 @@ GROUPS = ("BG", "EU", "outside", "none")
 GROUP_TITLES = {"BG": "България", "EU": "ЕС", "outside": "извън ЕС", "none": "без номер"}
 SIDE_TITLES = {"D": "Дт", "K": "Кт"}
 CONFIRM, INFO = "потвърдете", "за сведение"
-KIND_WORDS = {"sales": "продажби", "purchases": "покупки", "protocols": "протоколи"}
+KIND_WORDS = {"sales": "продажби", "purchases": "покупки", "protocols": "протоколи", "bank": "банка"}
 
 # The accounts each kind of file does not book: the other kind's partner, revenue or expense, VAT side.
 FOREIGN_TO_KIND = {
@@ -56,7 +59,11 @@ SHARED_ACCOUNTS = re.compile(r"^(453|50)")
 
 
 def partner_group(number):
-    group = lookup.analyse(number)["group"]
+    return _group(lookup.analyse(number))
+
+
+def _group(analysed):
+    group = analysed["group"]
     if group == "substitute":
         return "outside"
     return group if group in ("BG", "EU", "outside") else "none"
@@ -89,7 +96,7 @@ def accounts_table(read):
         group = partner_group((d["header"] or {}).get("id"))
         counted = set()
         for st in d["statements"]:
-            statement = "2" if st["no"] == "2" else "1"
+            statement = "2" if st["no"] == "2" and read.get("kind") != "bank" else "1"
             for b in st["blocks"]:
                 key = (b["account"], sub_type(b["sub"]), b["side"], statement)
                 r = rows.get(key)
@@ -107,10 +114,11 @@ def accounts_table(read):
     return sorted(rows.values(), key=lambda r: (r["statement"], r["account"], r["side"], r["sub"]))
 
 
-def unusual(read, kind=None, company=None, chart=None, history=None):
+def unusual(read, kind=None, company=None, chart=None, history=None, today=None):
     """[{code, level, title, message, question, documents}] — see references/unusual.md.
     chart: the client's accounts (a set of strings) or None; history: earlier
-    conversions [{kind, accounts: [[account, sub, side], …]}] or None."""
+    conversions [{kind, accounts: [[account, sub, side], …]}] or None; today:
+    the day the declaration deadlines are measured from (default: today)."""
     kind = kind or read.get("kind")
     company = E.extract_digits(company or read.get("bulstat") or "")
     found = []
@@ -120,7 +128,8 @@ def unusual(read, kind=None, company=None, chart=None, history=None):
                       "documents": list(documents)})
 
     docs = read["documents"]
-    groups = {d["seq"]: partner_group((d["header"] or {}).get("id")) for d in docs}
+    numbers = {d["seq"]: lookup.analyse((d["header"] or {}).get("id")) for d in docs}
+    groups = {seq: _group(a) for seq, a in numbers.items()}
 
     # U-01 one account for Bulgarian and foreign partners
     if kind in ("sales", "purchases"):
@@ -160,8 +169,8 @@ def unusual(read, kind=None, company=None, chart=None, history=None):
                 f"Правилно ли е {SIDE_TITLES[side]} {account} в {KIND_WORDS[kind]}те?",
                 [_label(d) for d in ds])
 
-    # U-03 the partner is the company itself
-    if company:
+    # U-03 the partner is the company itself (a bank document's partner always is)
+    if company and kind != "bank":
         own = [d for d in docs if _bg_number((d["header"] or {}).get("id")) == company]
         if own:
             add("U-03", CONFIRM, "контрагентът е самата фирма",
@@ -269,16 +278,24 @@ def unusual(read, kind=None, company=None, chart=None, history=None):
         m = _month(h.get("accounting_date") or h.get("date"))
         if m:
             months.setdefault(m, []).append(d)
-    if len(months) > 1:
+    if len(months) > 1 and kind != "bank":
         main = max(months, key=lambda m: (len(months[m]), m))
         earlier = sorted(m for m in months if m < main)
         if earlier:
             ds = [d for m in earlier for d in months[m]]
+            day = today or _dt.date.today()
+            periods = []
+            for m in earlier:
+                deadline = declaration_deadline(*m)
+                periods.append(f"{_month_text(m)} ({'декларирана, срокът беше' if deadline < day else 'срокът е'} "
+                               f"{E.fmt_date(deadline)})")
             add("U-10", CONFIRM, "документ с дата на запис в по-ранен месец",
-                f"{len(ds)} док. се записват в {', '.join(_month_text(m) for m in earlier)}, а основният месец на "
-                f"файла е {_month_text(main)}. Записът отива в периода на датата на запис — той може вече да е "
-                f"приключен и деклариран.",
-                "В кой период да се запишат (дата на запис), или се въвеждат отделно?", [_label(d) for d in ds])
+                f"{len(ds)} док. се записват в {', '.join(periods)}, а основният месец на файла е "
+                f"{_month_text(main)}. Справката-декларация за месец се подава до 14-о число на следващия, или "
+                f"до първия работен ден след него. Документ от по-ранен месец често вече е осчетоводен — "
+                f"клиентът го е пращал и преди.",
+                "Осчетоводени ли са вече (тогава се махат от файла), или в кой период да се запишат?",
+                [_label(d) for d in ds])
 
     # U-11 a Bulgarian invoice or note whose number is not 10 digits
     odd = []
@@ -286,7 +303,7 @@ def unusual(read, kind=None, company=None, chart=None, history=None):
         h = d["header"] or {}
         if h.get("doc_type") not in INVOICE_TYPES:
             continue
-        if kind == "purchases" and groups.get(d["seq"]) != "BG":
+        if kind == "purchases" and not (groups[d["seq"]] == "BG" or h.get("id") and E.is_bulgarian_id(h["id"])):
             continue
         if kind in ("sales", "purchases") and not re.fullmatch(r"\d{10}", h.get("number") or ""):
             odd.append(d)
@@ -295,8 +312,9 @@ def unusual(read, kind=None, company=None, chart=None, history=None):
         add("U-11", CONFIRM, "номер на фактура или известие, който не е 10 цифри",
             f"{len(odd)} док. {whose}: {_list(((d['header'] or {}).get('number') or '?') for d in odd)}. Българските "
             f"фактури и известия са с 10-цифрен номер, без букви (чл.114, ал.1, т.2 ЗДДС); номерът отива в "
-            f"дневника и в НАП.",
-            "Правилни ли са номерата (напр. 11 цифри с водеща нула — 10 без нея)?", [_label(d) for d in odd])
+            f"дневника и в НАП. Номер с букви на фактура от български доставчик Счетоводство Плюс не приема.",
+            "Правилни ли са номерата (11 цифри с водеща нула — 10 без нея; номер с букви — 10-те цифри от самата "
+            "фактура, или документът се въвежда на ръка)?", [_label(d) for d in odd])
 
     # U-12 a purchase with and without tax credit in one document
     mixed = [d for d in docs if d["pok"] and (d["pok"]["values"].get(9) or ZERO) != 0
@@ -306,7 +324,81 @@ def unusual(read, kind=None, company=None, chart=None, history=None):
             f"{len(mixed)} док.: в реда на дневника има и к.9 (без право на ДК), и к.10–к.13 (с право). Как се "
             f"въвежда такъв документ, още се уточнява (references/open-questions.md §3).",
             "Да останат ли така, или се въвеждат на ръка?", [_label(d) for d in mixed])
+
+    # U-13 VAT that is not 0%, 9% or 20% of its base. A document whose amounts fit
+    # one rate is treated the same throughout; one that fits none mixes treatments
+    # (a part without VAT, two rates) or has a wrong amount (the user, 14.12.2026).
+    off = []
+    for d in docs:
+        pairs = []
+        if d["pok"]:
+            v = d["pok"]["values"]
+            pairs.append(((v.get(10) or ZERO) + (v.get(12) or ZERO), (v.get(11) or ZERO) + (v.get(13) or ZERO), NORMS))
+        if d["prod"]:
+            v = d["prod"]["values"]
+            pairs += [(v.get(11) or ZERO, v.get(12) or ZERO, (RATE_20,)), (v.get(17) or ZERO, v.get(18) or ZERO, (RATE_9,)),
+                      ((v.get(13) or ZERO) + (v.get(14) or ZERO), v.get(15) or ZERO, NORMS)]
+        for base, vat, rates in pairs:
+            if base != 0 and all(abs(vat - base * r) > RATE_TOLERANCE + abs(base) * Decimal("0.0002") for r in rates):
+                off.append((d, vat / base * 100))
+                break
+    if off:
+        shown = _list(f"{_label(d)} — {f'{r:.2f}'.rstrip('0').rstrip('.').replace('.', ',')}%" for d, r in off)
+        add("U-13", CONFIRM, "ДДС, който не е 0%, 9% или 20% от основата",
+            f"{len(off)} док.: {shown}. Документ, чиито суми отговарят на една ставка, се третира еднакво; такъв, "
+            f"който не отговаря на никоя, обикновено смесва третирания (част без ДДС, две ставки) или е с грешна "
+            f"сума. Ако източникът дава само общите суми, документът се въвежда на ръка или се разделя по редове.",
+            "Да остане ли така, или документът е със смесено третиране (на ръка)?", [_label(d) for d, _ in off])
+
+    # U-14 a partner the program will not know by its number: none, digits that are no Bulgarian
+    # number, another country's own number, the fifteen nines alone. Sales to people have none.
+    strange, rows = {}, []
+    for d in docs if kind != "bank" else ():
+        a, h = numbers[d["seq"]], d["header"] or {}
+        if a["ok"] or kind == "sales" and a["group"] == "empty":
+            continue
+        rows.append(d)
+        name = " ".join((h.get("name") or "").split()) or "без име"
+        strange.setdefault(a["key"] or lookup.fold_name(name), f"„{name}“ {a['input']}".rstrip() + " — "
+                           + ("не е верен " if a["group"] in ("BG", "EU") else "") + a["kind"])
+    if rows:
+        booked = sum(1 for d in rows if d["pok"]) if kind == "purchases" else 0
+        add("U-14", CONFIRM, "номер, по който програмата няма да познае контрагента",
+            f"{len(strange)} {'контрагент' if len(strange) == 1 else 'контрагента'} в {len(rows)} док.: {_list(strange.values())}. "
+            f"Счетоводство Плюс намира подсметката на контрагента по номера му, а за непознат номер отваря нова."
+            + (f" {booked} от документите са с ред в дневник покупки — осчетоводени са като от български доставчик." if booked else ""),
+            "От коя държава са и под кой номер ги води програмата? Номерата са в текущата ѝ справка „Асоциирани ИН по ЗДДС "
+            "към подсметки“ (partners.py).", [_label(d) for d in rows])
     return found
+
+
+RATE_20, RATE_9 = Decimal("0.20"), Decimal("0.09")
+NORMS = (RATE_20, RATE_9, ZERO)
+RATE_TOLERANCE = Decimal("0.05")
+
+
+def bg_holidays(year):
+    """The Bulgarian public holidays of a year (Кодекс на труда, чл.154, ал.1): the
+    fixed dates and the Orthodox Easter days, Good Friday to Easter Monday. Not here:
+    the day off when a holiday falls on a weekend, and days the government adds."""
+    a, b, c = year % 4, year % 7, year % 19
+    d = (19 * c + 15) % 30
+    e = (2 * a + 4 * b - d + 34) % 7
+    month, day = divmod(d + e + 114, 31)
+    easter = _dt.date(year, month, day + 1) + _dt.timedelta(days=13)    # Julian → Gregorian, 1900–2099
+    fixed = {_dt.date(year, m, n) for m, n in ((1, 1), (3, 3), (5, 1), (5, 6), (5, 24), (9, 6), (9, 22),
+                                                (12, 24), (12, 25), (12, 26))}
+    return fixed | {easter + _dt.timedelta(days=k) for k in (-2, -1, 0, 1)}
+
+
+def declaration_deadline(year, month):
+    """The VAT return of a month is due by the 14th of the next month (чл.125 ЗДДС), or
+    by the first working day after it when the 14th is not one (the user, 14.12.2026)."""
+    y, m = (year + 1, 1) if month == 12 else (year, month + 1)
+    day = _dt.date(y, m, 14)
+    while day.weekday() >= 5 or day in bg_holidays(day.year):
+        day += _dt.timedelta(days=1)
+    return day
 
 
 INVOICE_TYPES = {"1", "2", "3", "11", "12", "13", "23"}
@@ -348,11 +440,11 @@ def in_chart(account, chart):
     return any(a.startswith(c) and len(c) >= 3 for c in chart)
 
 
-def analyse(txt, kind=None, company=None, chart=None, history=None):
+def analyse(txt, kind=None, company=None, chart=None, history=None, today=None):
     read = E.read_import_file(txt)
     return {"kind": kind or read.get("kind"), "accounts": accounts_table(read),
             "operations": operations.table(read, kind),
-            "unusual": unusual(read, kind, company, chart, history)}
+            "unusual": unusual(read, kind, company, chart, history, today)}
 
 
 # ----------------------------------------------------------------------------- text
@@ -405,7 +497,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--version", action="version", version=f"scheti {E.plugin_version()}")
     ap.add_argument("file", help="файлът за импорт (.txt)")
-    ap.add_argument("--kind", choices=["sales", "purchases", "protocols"], help="видът, ако не се познава от файла")
+    ap.add_argument("--kind", choices=["sales", "purchases", "protocols", "bank"], help="видът, ако не се познава от файла")
     ap.add_argument("--clients", help="папката scheti-clients — за сметкоплана и историята на клиента")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)

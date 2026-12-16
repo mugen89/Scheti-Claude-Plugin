@@ -284,7 +284,7 @@ def table(read, kind=None):
         text = _diary_text(d)
         counted = set()
         for st in d["statements"]:
-            statement = "2" if st["no"] == "2" else "1"
+            statement = "2" if st["no"] == "2" and kind != "bank" else "1"
             code = code_text(st["operation"])
             key = (statement, code, text if statement == "1" else None)
             r = rows.get(key)
@@ -340,7 +340,7 @@ def main(argv=None):
     p.add_argument("--kind", choices=["sales", "purchases", "protocols"])
     p = sub.add_parser("file", help="операциите във файл за импорт")
     p.add_argument("file", help="файлът за импорт (.txt)")
-    p.add_argument("--kind", choices=["sales", "purchases", "protocols"], help="видът, ако не се познава от файла")
+    p.add_argument("--kind", choices=["sales", "purchases", "protocols", "bank"], help="видът, ако не се познава от файла")
     p.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 

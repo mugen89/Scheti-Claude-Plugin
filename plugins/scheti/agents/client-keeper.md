@@ -10,6 +10,7 @@ converts with the scheti plugin. The records are in the working folder's
 - `profile.json` — the settings and the decisions;
 - `history.jsonl` — every import file made;
 - `smetkoplan.json` — the client's chart of accounts;
+- `ibans.json` — whose the IBANs in the client's bank statements are;
 - `*.mapping.json` — the column mappings.
 
 The feedback is in `scheti-clients/_feedback/feedback.jsonl`.

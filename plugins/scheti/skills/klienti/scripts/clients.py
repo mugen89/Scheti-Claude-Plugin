@@ -17,6 +17,7 @@ Everything is kept in the user's working folder, one folder per client ЕИК
                             ledger totals, the accounts it booked, what was unusual
         smetkoplan.json     the client's Сметкоплан, when the accountant gave it
         client.json         the client's name, when no import file gives it
+        ibans.json          whose the IBANs in the client's bank statements are (bank.py)
         *.mapping.json      column mappings of the client's sources
       _feedback/            the accountants' feedback (feedback.py)
       _rates/               БНБ's rates already fetched (lookup.py)
@@ -39,7 +40,7 @@ import operations  # noqa: E402
 
 FOLDER = "scheti-clients"
 HISTORY, CHART, PROFILE = "history.jsonl", "smetkoplan.json", "profile.json"
-KIND_WORDS = {"sales": "продажби", "purchases": "покупки", "protocols": "протоколи"}
+KIND_WORDS = {"sales": "продажби", "purchases": "покупки", "protocols": "протоколи", "bank": "банка"}
 
 
 def find_root(*starts):
@@ -281,6 +282,7 @@ def summary(root, eik):
         notes = []
     return {"eik": eik_of(eik), "names": client_names(root, eik, history, profile), "profile": profile,
             "history": history, "kinds": kinds, "chart": chart, "mappings": mappings, "feedback": notes,
+            "ibans": len((_read_json(os.path.join(d, "ibans.json")) or {}).get("ibans") or {}),
             "last": max((e.get("at", "") for e in history), default="")}
 
 
@@ -358,6 +360,20 @@ def print_show(c, limit=12):
             if s.get("operation") not in (None, "", {}):
                 parts.append(operation_text(s["operation"]))
             print(f"  {KIND_WORDS[kind]}: " + "; ".join(parts))
+        bank = p.get("bank") or {}
+        for iban, a in (bank.get("accounts") or {}).items():
+            print(f"  банка {iban}: сметка {a.get('account')}, папка {a.get('folder')}")
+        if bank.get("unclear"):
+            u = bank["unclear"]
+            print(f"  банка, суми без документ и неясни: {u.get('account')}{'/' + str(u['sub']) if u.get('sub') else ''}"
+                  + (f"; остатък над фактурите: {'по неясни' if bank['rest'] == 'unclear' else 'по другите отворени партиди'}" if bank.get("rest") else ""))
+        if bank.get("transfers"):
+            print("  банка, прехвърляния между своите сметки: " + ("записват се и получените" if bank["transfers"] == "here" else
+                                                                   "с извлечението на сметката, от която излизат; получените се пропускат"))
+        for r in bank.get("rules") or []:
+            when = r.get("when") or r.get("iban")
+            print(f"  банка, правило: „{when if isinstance(when, str) else ' / '.join(when)}“ → {r.get('account')}"
+                  f"{'/' + str(r['sub']) if r.get('sub') else ''}" + (f" ({r['note']})" if r.get("note") else ""))
         for note in (p.get("notes") or [])[-8:]:
             print(f"  бележка: {note if isinstance(note, str) else json.dumps(note, ensure_ascii=False)}")
     else:
@@ -369,6 +385,8 @@ def print_show(c, limit=12):
               f"({_when(c['chart'].get('imported'))})")
     else:
         print("Сметкоплан: няма — поискайте го от счетоводителя (clients.py chart).")
+    if c["ibans"]:
+        print(f"Регистър на IBAN-ите от банковите извлечения: {c['ibans']}")
     h = c["history"]
     print(f"Импорти: {len(h)}" + (f" (последните {limit})" if len(h) > limit else ""))
     for e in h[-limit:]:
@@ -378,8 +396,7 @@ def print_show(c, limit=12):
               + (f"; необичайно: {', '.join(e['unusual'])}" if e.get("unusual") else ""))
     used = {}
     for e in h:
-        for a in e.get("accounts") or []:
-            key = (e.get("kind"), a[0], a[2])
+        for key in {(e.get("kind"), a[0], a[2]) for a in e.get("accounts") or []}:      # once per import, whatever the sub-accounts
             used[key] = used.get(key, 0) + 1
     if used:
         print("Сметки в импортите (вид · сметка · страна · в колко импорта):")

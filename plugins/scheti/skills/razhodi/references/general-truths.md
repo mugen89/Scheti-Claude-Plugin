@@ -20,6 +20,8 @@ and `purchases-diary.md`.
 6. EU VAT numbers
 7. Sub-account types („Дефиниране на подсметка“)
 8. One kind of document per import file
+9. The declaration deadline
+10. One VAT treatment per document
 
 ## 1. Three groups of counterparties
 
@@ -128,6 +130,14 @@ import, and two partners never share one.
   - All such partners would then share one number, and so one sub-account. The
     office therefore adds a suffix per partner. The whole number goes into the
     ledger and to НАП (the office, 13.12.2026).
+  - **What the client's file has instead**: nothing, or the partner's number in
+    its own country — an American EIN (`12-3456789`), a Chinese code of 18
+    characters, 13 digits from Japan, 15 from the Emirates, a Hong Kong or a
+    Serbian one. Счетоводство Плюс does not have the partner under it. And the
+    engine takes nine digits, or no number at all, for a Bulgarian supplier:
+    the invoice gets a row in the дневник покупки. In the raw export of a real
+    month the accountant had changed the numbers of exactly these partners —
+    21 of 112; the Bulgarian (`BG` + ЕИК) and the EU ones stayed as given.
   - The scheme is the client's: ask it once and keep it in the profile notes.
     Seen so far: the first five letters of the name, upper case, without
     spaces (`999999999999999ANTHR` for Anthropic PBC); a running number after a hyphen
@@ -142,18 +152,32 @@ import, and two partners never share one.
     imports, so a number remembered from last month may be someone else's by
     now. The import then books on that partner's sub-account, overwrites it,
     or the program refuses it (the user, 14.12.2026).
-  - Look each partner up by name on its account in the report (the suppliers'
-    account for abroad, e.g. 4012; the customers', e.g. 4112). Names differ a
-    little between the client's file and the program: a missing space, the
-    legal form, a shortened name. The program finds the partner by the number
-    and only reports the different name, so the number leads. Show every
-    match for the user to confirm; never pick one quietly — two partners can
-    share most of a name (an „… Inc.“ and a „… GmbH“).
+  - **`scripts/partners.py` looks them up.** `propose <documents.json>
+    --report <справката> --out nomera.json` lists every partner whose number
+    the program would not know, with what it found in the report by name:
+    „намерен“ (the same name), „вероятен“ (a little different: the legal form,
+    a shortened name), „нов“, or nothing to propose. It changes nothing. Show
+    the tables and ask: one да for all that are „намерен“, one for each of the
+    rest — two partners can share most of a name (an „… Inc.“ and a „… GmbH“).
+    `apply nomera.json <documents.json> --accept намерен 4 7 --set 5=<номер>`
+    writes the accepted numbers into the documents; give it the purchases and
+    the protocols of the same invoices together.
+  - `--remember` keeps in the profile which name in the program a name in the
+    client's files is — the names only, so next month the same partner is
+    „намерен“ under whatever number the report then has.
+  - The program finds the partner by the number and only reports a different
+    name, so the number leads. A name written differently — one mistyped
+    letter, „Pvt Ltd“ for „Private Limited“ — is how a partner gets opened a
+    second time: in that real month one of the two „new“ partners was already
+    in the report.
   - A partner missing from the report gets the next number of the client's
     scheme, worked out from that report: the running number after the highest
-    one in it (the office does not fill the gaps), or the five letters checked
-    against the numbers already there. Show the new numbers to the user before
-    building.
+    one in it (the office does not fill the gaps) — or the number somebody wrote
+    over the table as the next free one, which the script asks about — or the
+    five letters, checked against the numbers already there.
+  - A Bulgarian firm with no number is not one of these: ask for the ЕИК from the
+    invoice. „1111111111“ in an office's file was only its workbook's filler for
+    an empty cell, and that invoice ended among the foreign ones, with a протокол.
   - A partner keeps one number on every account: the same as a supplier and
     as a customer.
   - The engine treats any number that starts with the nines as foreign:
@@ -161,6 +185,8 @@ import, and two partners never share one.
 
 **Check**: irregular are
 
+- a partner with no number, with digits that are no valid ЕИК, or with another
+  country's own number (`insights.py` U-14);
 - a partner whose number changes between documents or imports;
 - two partners with one number;
 - a partner outside the EU with bare nines and no suffix — ask for the current
@@ -323,3 +349,38 @@ in both ledgers, but a protocols file holds only протоколи.
 
 **Check**: every document of the file is of the file's kind. One that is not
 is irregular: ask before writing it.
+
+## 9. The declaration deadline
+
+The VAT return for a month (справка-декларация, with both ledgers) is filed
+by the 14th of the next month (чл.125 ЗДДС); when the 14th is not a working
+day, by the first working day after it (the user, 14.12.2026). After that the
+month is declared.
+
+- A document dated in a declared month has usually been accounted for
+  already: the client sent it the month before. In a real month all five such
+  purchases had been, and the office kept them out of the import. Ask about
+  every one — importing it again books it twice (`insights.py` U-10 names the
+  month and its deadline). Never move its date silently.
+- Protocols for an earlier month's invoices get the office's date
+  (`earlier_date` in the `protokoli` skill).
+- `insights.py` knows the weekends and the official holidays (Кодекс на
+  труда, чл.154: the fixed dates and the Orthodox Easter days). A working day
+  the government moves, or the day off after a holiday on a weekend, it does
+  not know: when the deadline is close, say so.
+
+## 10. One VAT treatment per document
+
+When a document's VAT is 20%, 9% or 0% of its base, the whole document is
+treated the same (the user, 14.12.2026). Amounts that fit none of these mean
+mixed treatments — part of the document without VAT, or two rates — or a
+wrong amount.
+
+- A source with rows — each with its amount and account, as AI Accounting's
+  export — shows the parts: build the document from them.
+- A source with totals only does not. Ask: the accountant may enter such a
+  document by hand, as an office did in a real month (`insights.py` U-13 and
+  U-12; `open-questions.md` §3).
+
+**Check**: the VAT of every document is 20%, 9% or 0% of its base, or the
+document is explained.

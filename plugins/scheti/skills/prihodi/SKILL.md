@@ -28,9 +28,8 @@ Read `references/interaction.md` once per conversation.
 
 All in `scripts/` next to this file — `<skill-dir>` below is this skill's base
 directory, shown when the skill loads. Python 3.8+ (`python` or `python3`),
-nothing to install (`.xls` needs `xlrd`, or save the file as `.xlsx`). Run them
-with the full path, keep working files in the user's folder — never in the
-skill folder.
+nothing to install. Run them with the full path, keep working files in the
+user's folder — never in the skill folder.
 
 | script | does |
 |--------|------|
@@ -39,6 +38,7 @@ skill folder.
 | `build.py documents.json --out <file>.txt` | documents → the import file; prints the report, reads the file back to check it |
 | `check_import.py <file>.txt [--documents] [--compare other.txt]` | explain or check any import file |
 | `lookup.py ids\|vat\|rate …` | partners' numbers: format and check digit offline, validity in VIES; БНБ's exchange rate for a day (`references/online-checks.md`) |
+| `partners.py propose\|apply …` | the number Счетоводство Плюс has for a customer outside the EU, from its current report (step 4) |
 | `review.py <file>.txt` | the review workbook of any import file — build.py writes it itself (`references/import-file.md`) |
 | `insights.py <file>.txt` | the accounts and the operations the file books, and what is unusual — build.py prints them itself (`references/unusual.md`) |
 | `operations.py list [текст]` / `propose <сметки>` | the program's operation codes; the usual code for an account, with its name (`references/operation-codes.md`) |
@@ -98,7 +98,7 @@ workbook, `references/interaction.md` §3):
 - accounting date: document date or the tax period;
 - the number of a customer outside the EU with no VAT number — from the
   current export of the program's report „Асоциирани ИН по ЗДДС към
-  подсметки“, asked for every time — and of private persons („Физически
+  подсметки“, asked for every time (step 4) — and of private persons („Физически
   лица“) — `references/general-truths.md` §4–5;
 - **diary columns** for lines that are not plainly 20% or 9% — read
   `references/sales-diary.md` and propose a column per group of lines with the
@@ -117,6 +117,21 @@ Compare the printed totals (base, VAT, total, per column) with the source's own
 totals (the inspect sums, a totals row, the client's report). Every note about a
 row left out must be resolved or explained to the user — a missing invoice is
 the worst outcome. Fix the mapping and convert again until the totals agree.
+
+**Customers outside the EU** are in the program under a number of their own, not
+the one of their country (an American EIN, a Chinese code). With the current
+report:
+
+```
+python "<skill-dir>/scripts/partners.py" propose "<work>/prodazhbi.documents.json" --report "<справката>" --out "<work>/nomera.json"
+python "<skill-dir>/scripts/partners.py" apply "<work>/nomera.json" "<work>/prodazhbi.documents.json" --accept намерен 4 7 --set 5=<номер> --remember
+```
+
+`propose` changes nothing. Show its tables and ask its questions: one да for all
+that are „намерен“, one for each that is „вероятен“ or „нов“; private persons it
+lists without a number are for „Физически лица“. `apply` writes the accepted
+numbers; `--remember` keeps the names that differ, never the numbers
+(`references/general-truths.md` §4).
 
 ### 5. Build
 
@@ -207,6 +222,7 @@ with `feedback.py add` (`references/interaction.md` §7).
   document date (`lookup.py rate`). Say the rate and the table's date.
 
 - **The other skills**:
+  - banka — the bank statement: payments that close these invoices;
   - eik-check — only check the partners of a file;
   - valuta — convert amounts between currencies;
   - klienti — the clients worked with, and their Сметкоплан;

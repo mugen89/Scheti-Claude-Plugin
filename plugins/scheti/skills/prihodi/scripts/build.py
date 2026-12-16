@@ -15,6 +15,10 @@ numbered on from it, with no gap; a number in the documents is written over
 accountants make protocols by hand between imports, so a remembered number
 leaves a gap or a repeat). An earlier_date kept in the profile is not used
 either: its dates belong to one month.
+
+Purchases: an invoice from a Bulgarian supplier whose number has letters is an
+error (settings.strict_numbers, on here unless the file or the profile turns it
+off) — Счетоводство Плюс refused such numbers (the user, 14.12.2026).
 Settings come from: built-in defaults ← the client profile ← the file's
 "settings" ← each document's own fields. With no --profile, the profile of the
 file's company ЕИК is used when scheti-clients/<ЕИК>/profile.json exists (next to
@@ -193,6 +197,14 @@ def main(argv=None):
         profile_path = find_profile(data, args.documents)
     if profile_path:
         profile = load_json(profile_path, "профил")
+    if kind == "purchases":
+        # A Bulgarian supplier's invoice number with letters stops the document: the program refused
+        # such numbers (the user, 14.12.2026). Off only when the file or the profile says so.
+        if not isinstance(data.get("settings"), dict):
+            data["settings"] = {}
+        if "strict_numbers" not in data["settings"] and \
+                "strict_numbers" not in (((profile or {}).get("purchases") or {})):
+            data["settings"]["strict_numbers"] = True
     numbering_notes = []
     if kind == "protocols":
         try:

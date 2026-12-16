@@ -95,6 +95,8 @@ python "<skill-dir>/scripts/lookup.py" rate USD 07.12.2026 05.12.2026:1250.00 [-
 | `GR…` | flagged: Greece is `EL` | yes, as EL |
 | ending in `-EX` | EU small-enterprise scheme number, not a VAT number | never |
 | `NO`, `CHE`, `GB`, `EU…`, others | outside the EU | never |
+| `12-3456789`; 18 characters; 15 digits starting 100; `12345678-000`; 13 digits with a Japanese check digit … | another country's own number (USA, China, the Emirates, Hong Kong, Japan …), told by its form: the program has the partner under another one (`partners.py`) | never |
+| digits without `BG` that are no valid ЕИК, БУЛСТАТ, ЕГН or ЛНЧ | unknown: a mistake, or a partner abroad | never |
 
 Check digits, for checking without the script:
 
@@ -105,8 +107,9 @@ Check digits, for checking without the script:
 - **ЕГН**: the first 9 digits × 2, 4, 8, 5, 10, 9, 7, 3, 6, mod 11; 10 → 0.
 - **ЛНЧ**: × 21, 19, 17, 13, 11, 9, 7, 3, 1, mod 10.
 
-A wrong check digit means the number is mistyped. VIES would answer „invalid“
-too, so the script does not ask it.
+A wrong check digit after `BG` means the number is mistyped. VIES would answer
+„invalid“ too, so the script does not ask it. Without `BG` the number may also be
+a foreign partner's own: nine digits are a ЕИК here and a tax number in Serbia.
 
 The `-EX` number (ЗДДС чл.168ж, ал.11; чл.114, ал.13–14, since 2026): a
 business in the EU small-enterprise scheme writes it on its invoices and

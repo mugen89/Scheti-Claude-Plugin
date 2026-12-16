@@ -26,9 +26,11 @@ them on any import file. Each comes with a ready yes/no question.
 | U-07 | потвърдете | an account missing from the client's Сметкоплан | a typo, or an account the client does not have |
 | U-08 | за сведение | an account the client has not used in this kind of file before | new for the client — worth a glance |
 | U-09 | потвърдете | an operation code that is not in the program's „Счетоводни операции“ | the codes are the program's own list (`operation-codes.md`) — a typo, or a code the import will not know |
-| U-10 | потвърдете | a document recorded in an earlier month than most of the file | the record lands in the period of its date, which may be closed and declared; an office keeps such invoices out of the month's import |
-| U-11 | потвърдете | an invoice or note whose number is not 10 digits: the company's own (sales), a Bulgarian supplier's (purchases) | Bulgarian invoices and notes carry a 10-digit number without letters (чл.114, ал.1, т.2 ЗДДС), and the number goes to НАП; an 11-digit number with a leading zero is the usual slip |
+| U-10 | потвърдете | a document recorded in an earlier month than most of the file, with that month's declaration deadline | the record lands in the period of its date, which may be declared (`general-truths.md` §9); such a document has usually been sent and accounted for already — in a real month all five had been, and the office kept them out of the import |
+| U-11 | потвърдете | an invoice or note whose number is not 10 digits: the company's own (sales), a Bulgarian supplier's (purchases) | Bulgarian invoices and notes carry a 10-digit number without letters (чл.114, ал.1, т.2 ЗДДС), and the number goes to НАП; an 11-digit number with a leading zero is the usual slip. Счетоводство Плюс refused a Bulgarian supplier's number with letters: in purchases `build.py` stops such a document when it goes to the diary (an error; `strict_numbers` in `profile-format.md`) |
 | U-12 | потвърдете | a purchase with and without tax credit in one document (к.9 and к.10–к.13) | how such a document is entered is not settled (`open-questions.md` §3); an office enters them by hand |
+| U-13 | потвърдете | VAT that is not 0%, 9% or 20% of its base in a diary row (sales: к.11/к.12 at 20%, к.17/к.18 at 9%, к.13+к.14/к.15; purchases: к.10+к.12/к.11+к.13) | amounts that fit one rate mean one treatment for the whole document; amounts that fit none mean mixed treatments (a part without VAT, two rates) or a wrong amount (`general-truths.md` §10). From the source's rows the parts can be built; with totals only, an office enters the document by hand |
+| U-14 | потвърдете | a partner whose number the program will not know it by: none (purchases), digits that are no valid Bulgarian number, another country's own number (EIN, a Chinese, Japanese, Hong Kong, UAE … number), the fifteen nines without a suffix | the program finds the partner's sub-account by the number and opens a new one for a number it does not know (`general-truths.md` §4). Nine digits, or no number, also make the engine take a foreign supplier for a Bulgarian one: the invoice gets a row in the дневник покупки. `partners.py` finds the numbers in the program's report |
 
 U-07 and U-08 need the client in `scheti-clients/` (`clients.py`): the
 Сметкоплан, and the earlier import files.
@@ -43,10 +45,12 @@ you know from the source and the conversation:
   one file per kind (`general-truths.md` §8).
 - **The totals**: the file's ledger totals against the source's own totals
   (a totals row, the client's report). Every row left out is explained.
-- **Rates**: VAT that is not 20%, 9% or 0% of the base; 0% without a reason
-  (ВОД, export, exempt) the source names.
+- **Rates**: 0% without a reason (ВОД, export, exempt) the source names. VAT
+  that fits no rate (U-13): look at the source's rows — they may show the parts
+  (`general-truths.md` §10).
 - **Dates**: documents outside the tax period; an accounting date in another
-  month; a document dated in the future.
+  month; a document dated in the future; a document from a declared month —
+  ask whether the client sent it before (`general-truths.md` §9).
 - **Partners**: one number under two names, one name under two numbers
   (`lookup.py ids`); an EU partner without a valid VAT number in к.20 / к.22
   (`lookup.py vat`); a private person's ЕГН (`general-truths.md` §5).

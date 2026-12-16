@@ -27,6 +27,15 @@ def _utf8_stdout():
             stream.reconfigure(encoding="utf-8", errors="replace")
 
 
+def statement_line(st):
+    """One статия of a bank document: the accounts, the amount and its comment."""
+    def side(letter):
+        return " + ".join(f"{b['account']}{'/' + b['sub'] if b['sub'] else ''}{' п.' + b['pnomer'] if b['pnomer'] else ''}"
+                          + (f" {E.money(b['amount'])}" if sum(1 for x in st["blocks"] if x["side"] == letter) > 1 else "")
+                          for b in st["blocks"] if b["side"] == letter)
+    return f"  {st['no']:>4}. {E.money(st['debit'])}: Дт {side('D')} / Кт {side('K')} ({st['operation']}) — {st.get('comment', '')}"
+
+
 def doc_line(d):
     h = d["header"] or {}
     st = d["statements"][0] if d["statements"] else None
@@ -77,7 +86,11 @@ def main(argv=None):
     if args.documents:
         print("Документи:")
         for d in parsed["documents"]:
-            print(doc_line(d))
+            if parsed["kind"] == "bank":
+                print(f"  № {d['header']['number']} от {d['header']['date']}:")
+                print("\n".join(map(statement_line, d["statements"])))
+            else:
+                print(doc_line(d))
     if args.compare:
         with open(args.compare, "rb") as f:
             other = f.read()

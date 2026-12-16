@@ -43,7 +43,7 @@ When the accountant reports a problem, an idea or a result that was right:
 3. Run `python <skill-dir>/scripts/feedback.py add "<work>/feedback.json"`.
    Confirm in one line: „Записах го като F-0012.“
 4. If it can be fixed now — a file to build again, a profile to update — offer
-   it. A conversion skill (prihodi, razhodi, protokoli) does the fix.
+   it. A conversion skill (prihodi, razhodi, protokoli, banka) does the fix.
 
 ## Exporting for the developer
 

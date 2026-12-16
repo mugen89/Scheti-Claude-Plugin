@@ -37,6 +37,7 @@ user's folder.
 | `build.py protokoli.documents.json --last-protocol <№> --out protokoli.txt` | the import file, numbered on from the client's last protocol (asked for every file); the report, a read-back check |
 | `check_import.py <file>.txt` | explain or check any import file; for protocols also the gaps and repeats in the numbers |
 | `lookup.py ids\|vat\|rate …` | suppliers' numbers: format offline, validity in VIES; БНБ's exchange rate for a day (`references/online-checks.md`) |
+| `partners.py propose\|apply …` | the number Счетоводство Плюс has for a supplier outside the EU, from its current report (step 3) |
 | `review.py <file>.txt` | the review workbook of any import file — build.py writes it itself (`references/import-file.md`) |
 | `insights.py <file>.txt` | the accounts and the operations the file books, and what is unusual — build.py prints them itself (`references/unusual.md`) |
 | `operations.py list [текст]` / `propose <сметки>` | the program's operation codes; the usual code for an account, with its name (`references/operation-codes.md`) |
@@ -94,7 +95,8 @@ Ask **once**, all together, as да / не questions with proposals
 - **the supplier's number**: its VAT number with the country prefix; a supplier
   outside the EU with none gets the client's substitute number, taken from the
   current export of the program's report „Асоциирани ИН по ЗДДС към подсметки“
-  — ask for it every time, never from memory (`references/general-truths.md` §4). `lookup.py ids --documents` checks the
+  — ask for it every time, never from memory (step 3;
+  `references/general-truths.md` §4). `lookup.py ids --documents` checks the
   formats offline; offer `lookup.py vat` (VIES) and run it when the user agrees.
   A number ending in `-EX` is a small-enterprise supplier that charges no VAT —
   ask (`references/open-questions.md`, item 2);
@@ -121,8 +123,17 @@ protocol, where the supplier is Bulgarian, needs `"force": true`.
 
 ```
 python "<skill-dir>/scripts/convert.py" "<source>" --as protocols --out "<work>/protokoli.documents.json"
+python "<skill-dir>/scripts/partners.py" propose "<work>/protokoli.documents.json" --report "<справката>" --out "<work>/nomera.json"
+python "<skill-dir>/scripts/partners.py" apply "<work>/nomera.json" "<work>/protokoli.documents.json" --accept намерен 4 7 --set 5=<номер> --remember
 python "<skill-dir>/scripts/build.py" "<work>/protokoli.documents.json" --last-protocol "<the last number, asked now>" --out "<work>/protokoli_<period>.txt" --clients "<work>/scheti-clients"
 ```
+
+`partners.py` is for suppliers the program would not know: no number, or one
+that is neither Bulgarian nor an EU VAT number (an EIN, a Chinese code).
+`propose` looks them up by name in the report and changes nothing; show its
+tables, ask its questions — one да for all that are „намерен“, one for each
+other — and `apply` the accepted ones. When the invoices' numbers were settled
+in razhodi, give it the same `nomera.json`.
 
 Put the agreed folder, ground and credit into the documents' `settings` (or
 the profile's `protocols` settings) and build — the last protocol number only
@@ -197,6 +208,7 @@ with `feedback.py add` (`references/interaction.md` §7).
 - Client data stays on the user's machine: do not upload sources or results.
 
 - **The other skills**:
+  - banka — the bank statement, after the month's invoices;
   - eik-check — only check the partners of a file;
   - valuta — convert amounts between currencies;
   - klienti — the clients worked with, and their Сметкоплан;

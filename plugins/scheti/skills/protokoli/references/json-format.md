@@ -119,7 +119,9 @@ with `settings.uppercase_names: false`). A кредитно известие wit
 amounts is written negative (warning). A foreign supplier — not Bulgarian by its
 ДДС №, or `bulgarian: false` — gets only the header row and the statement
 (gross, no 4531, no diary) while `settings.foreign_header_only` is on; see
-`open-questions.md`.
+`open-questions.md`. A Bulgarian supplier's invoice or note in the diary whose
+number has letters is an error in `build.py`: Счетоводство Плюс refuses it
+(`settings.strict_numbers`, `profile-format.md`).
 
 ## Protocol document
 

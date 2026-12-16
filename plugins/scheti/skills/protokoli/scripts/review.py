@@ -643,6 +643,10 @@ def main(argv=None):
     args = ap.parse_args(argv)
     with open(args.file, "rb") as f:
         raw = f.read()
+    if E.read_import_file(raw)["kind"] == "bank":                  # one document of hundreds of статии: its list reads better
+        print("Банково извлечение: прегледът му е таблицата „…_partidi.xlsx“, която bank.py записва до файла. "
+              "Статиите една по една: check_import.py <файл> --documents.")
+        return 0
     documents = result = None
     if args.documents:
         import build

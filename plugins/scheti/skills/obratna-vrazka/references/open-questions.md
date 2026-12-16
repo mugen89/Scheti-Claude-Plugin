@@ -78,7 +78,11 @@ licensed module's rules write ДДС вид 0, STTV 9 — same amounts. Tell the
 when a file has such a document.
 
 `insights.py` U-12 asks about every purchase with and without credit in one
-document. In a real month an office entered such invoices by hand.
+document. In a real month an office entered such invoices by hand: only a part
+of each needed VAT treatment (the user, 14.12.2026). A source with rows
+(amounts and accounts, as AI Accounting's) carries the parts; a source with
+totals only shows them as VAT that is not 0%, 9% or 20% of the base (U-13,
+`general-truths.md` §10).
 
 ## 4. Sales — a document with lines of different signs
 

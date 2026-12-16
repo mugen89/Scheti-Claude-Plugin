@@ -115,8 +115,20 @@ NON_EU_FORMATS = {
     "CHE": r"\d{9}(MWST|TVA|IVA)?",
     "GB": r"\d{9}|\d{12}|GD\d{3}|HA\d{3}",
 }
+# Numbers of other countries' own registers, as suppliers' programs give them: no country prefix, so the form tells.
+FOREIGN_FORMS = (
+    (r"\d{2}-\d{7}", "американски номер (EIN)"),
+    (r"[0-9A-HJ-NPQRTUWXY]{2}\d{6}[0-9A-HJ-NPQRTUWXY]{10}", "китайски номер (18 знака)"),
+    (r"\d{2}[A-Z]{5}\d{4}[A-Z][0-9A-Z]Z[0-9A-Z]", "индийски номер (GSTIN)"),
+    (r"100\d{12}", "номер в ОАЕ (TRN, 15 цифри)"),
+    (r"3\d{13}3", "номер в Саудитска Арабия (15 цифри)"),
+    (r"\d{8}-\d{3}(-\d{2}-\d{2}-[0-9A-Z])?", "хонконгски номер (BR)"),
+    (r"T?\d{13}", "японски номер (13 цифри)"),
+)
 NINES = "9" * 15
 MAX_PARTNER_NUMBER = 20          # Kontr_IDZDDS: text, at most 20 characters
+PROGRAM_NUMBER = "вземете номера, под който Счетоводство Плюс го води, от текущата справка „Асоциирани ИН по ЗДДС към подсметки“ (general-truths.md §4)"
+NOT_BULGARIAN = f"не е верен български номер: сгрешен е или е на партньор от друга държава — тогава {PROGRAM_NUMBER}"
 GROUP_WORDS = {"BG": "група България", "EU": "група ЕС", "outside": "група извън ЕС",
                "substitute": "заместващ номер"}
 
@@ -162,12 +174,29 @@ def valid_lnch(d):
     return sum(int(d[i]) * w[i] for i in range(9)) % 10 == int(d[9])
 
 
+def _japanese(d):
+    """A 13-digit Corporate Number: its first digit checks the other twelve."""
+    return 9 - sum(int(ch) * (1 + i % 2) for i, ch in enumerate(reversed(d[1:]))) % 9 == int(d[0])
+
+
+def foreign_form(text):
+    """The kind of another country's own number, told by its form, or ""."""
+    written = re.sub(r"\s", "", str(text or "")).upper()
+    kind = next((k for form, k in FOREIGN_FORMS if re.fullmatch(form, written)), "")
+    if kind.startswith("японски"):                                 # 13 digits are a Bulgarian branch too: the check digits tell
+        digits = written.lstrip("T")
+        branch = valid_eik9(digits[:9]) and valid_eik13(digits)
+        return kind if _japanese(digits) and not (branch and written == digits) else ""
+    return kind
+
+
 def analyse(raw):
     """What a partner's number is. Returns a dict:
     input, key (upper-case letters and digits), group (BG / EU / outside / substitute /
     empty / unknown), kind, ok, problems, notes, vies (country, number) or None,
     vies_skip (why it is not sent), registry (the ЕИК to look up on the
-    Bulgarian company sites) or None."""
+    Bulgarian company sites) or None. Digits that are no valid Bulgarian number are
+    "unknown": a mistake, or the own number of a partner abroad."""
     text = "" if raw is None else str(raw).strip()
     key = E.normalize_id(text) or ""
     res = {"input": text, "key": key, "group": "unknown", "kind": "", "ok": False,
@@ -203,6 +232,12 @@ def analyse(raw):
         res["ok"] = not p
         return res
 
+    kind = foreign_form(text)
+    if kind:
+        res.update(group="outside", kind=kind, vies_skip="извън ЕС — VIES не го знае")
+        p.append(f"номер от държавата на партньора — {PROGRAM_NUMBER}")
+        return res
+
     prefix = key[:2] if key[:2].isalpha() else ""
     body = key[2:] if prefix else key
 
@@ -212,7 +247,7 @@ def analyse(raw):
         if len(body) == 9:
             res["kind"] = "ДДС № (BG + ЕИК)" if prefix else "ЕИК"
             if not valid_eik9(body):
-                p.append("грешна контролна цифра на ЕИК — номерът е сгрешен")
+                p.append("грешна контролна цифра на ЕИК — номерът е сгрешен" if prefix else NOT_BULGARIAN)
             else:
                 res["registry"] = body
                 res["vies"] = ("BG", body)
@@ -221,7 +256,7 @@ def analyse(raw):
         elif len(body) == 13:
             res["kind"] = "БУЛСТАТ на клон (13 цифри)"
             if not (valid_eik9(body[:9]) and valid_eik13(body)):
-                p.append("грешна контролна цифра на 13-цифрения БУЛСТАТ — номерът е сгрешен")
+                p.append("грешна контролна цифра на 13-цифрения БУЛСТАТ — номерът е сгрешен" if prefix else NOT_BULGARIAN)
             else:
                 res["registry"] = body[:9]
                 res["vies"] = ("BG", body[:9])
@@ -233,7 +268,7 @@ def analyse(raw):
                 res["kind"] = "ЛНЧ" if not prefix else "ДДС № на физическо лице (BG + ЛНЧ)"
             else:
                 res["kind"] = "10 цифри (ЕГН или ЛНЧ)"
-                p.append("грешна контролна цифра — не е валидно ЕГН или ЛНЧ")
+                p.append("грешна контролна цифра — не е валидно ЕГН или ЛНЧ" if prefix else NOT_BULGARIAN)
             if not p:
                 if prefix:
                     res["vies"] = ("BG", body)
@@ -243,9 +278,12 @@ def analyse(raw):
                     n.append("личен номер — лични данни; за частно лице вижте „Физически лица“ (general-truths.md §5)")
         else:
             res["kind"] = f"{len(body)} цифри"
-            p.append("български номер е 9 цифри (ЕИК), 13 (клон) или 10 (ЕГН/ЛНЧ)")
+            p.append("български номер е 9 цифри (ЕИК), 13 (клон) или 10 (ЕГН/ЛНЧ)"
+                     + ("" if prefix else f"; на партньор от друга държава — {PROGRAM_NUMBER}"))
+        if p and not prefix:
+            res.update(group="unknown", kind=f"{len(body)} цифри, не е български номер")
         if p and not res["vies_skip"]:
-            res["vies_skip"] = "номерът е сгрешен — не се изпраща"
+            res["vies_skip"] = "номерът не е верен — не се изпраща"
         res["ok"] = not p
         return res
 
@@ -303,6 +341,7 @@ def analyse(raw):
     else:
         res.update(group="outside", kind=f"префикс {country}")
         n.append("префиксът не е на държава от ЕС — извън ЕС ли е партньорът?")
+    n.append(f"извън ЕС програмата често води партньора под друг номер — {PROGRAM_NUMBER}")
     res["vies_skip"] = "извън ЕС — VIES не го знае"
     res["ok"] = not p
     return res
@@ -328,7 +367,7 @@ def gather(entries):
         key = E.normalize_id(number) or ""
         if not key:
             number = ""
-            key = "\x00" + _fold_name(name)
+            key = "\x00" + fold_name(name)
         if key not in by_key:
             by_key[key] = {"number": number, "names": [], "count": 0, "where": [], "numeric": False}
             order.append(key)
@@ -342,14 +381,14 @@ def gather(entries):
     numbers_of_name = {}
     for key in order:
         for name in by_key[key]["names"]:
-            numbers_of_name.setdefault(_fold_name(name), []).append(key)
+            numbers_of_name.setdefault(fold_name(name), []).append(key)
     collisions = []
     for key in order:
         if not key.startswith("\x00") and len(by_key[key]["names"]) > 1:
             collisions.append(f"номер {by_key[key]['number']} — с различни имена: " + "; ".join(by_key[key]["names"]))
     for folded, keys in numbers_of_name.items():
         if len(keys) > 1:
-            name = next(n for k in keys for n in by_key[k]["names"] if _fold_name(n) == folded)
+            name = next(n for k in keys for n in by_key[k]["names"] if fold_name(n) == folded)
             collisions.append(f"„{name}“ — с различни номера: " + ", ".join(by_key[k]["number"] or "(няма)" for k in keys))
     return [by_key[k] for k in order], collisions
 
@@ -447,7 +486,7 @@ def partners_of_table(path, vat_col, eik_col=None, name_col=None, sheets=None, f
     return gather(entries)
 
 
-def _fold_name(name):
+def fold_name(name):
     return re.sub(r"[\s\"'„“”«».,-]+", " ", name.upper()).strip()
 
 

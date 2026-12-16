@@ -12,9 +12,10 @@ scheti-clients/
     profile.json                  ← this file
     prihodi-ai.mapping.json       ← mappings for this client's sources (optional)
     razhodi-erp.mapping.json
-    history.jsonl                 ← every import file build.py wrote (clients.py)
+    history.jsonl                 ← every import file build.py or bank.py wrote (clients.py)
     smetkoplan.json               ← the client's Сметкоплан, when given (clients.py chart)
     client.json                   ← the client's name, when no file gives it
+    ibans.json                    ← whose the IBANs in its bank statements are (bank.py)
   _feedback/feedback.jsonl        ← the accountants' feedback (feedback.py)
   _rates/                         ← БНБ's tables already fetched (lookup.py --cache)
 ```
@@ -53,6 +54,9 @@ you saved — it is their configuration.
     "folder": 6,
     "version": "V2.0"
   },
+  "partner_names": {
+    "Alfa Pvt Ltd": "ALFA PRIVATE LIMITED"
+  },
   "notes": [
     "2026-11-20 счетоводителят: услуги от ЕС без ДДС → к.22 (eu-services)",
     "2026-12-14 счетоводителят: текстът в дневника (к.8) — кратко описание на всеки документ",
@@ -63,6 +67,15 @@ you saved — it is their configuration.
 
 `notes` is free text — record decisions and their date there, so the next
 conversation does not ask again.
+
+`partner_names`: a partner's name in the client's files → its name in the
+program, where they differ. `partners.py apply --remember` writes it after the
+accountant has confirmed them. Names only: the number comes from the program's
+current report each time (`general-truths.md` §4).
+
+The bank's settings are in a section `bank` — the 503… account and the папка
+of every bank account, the account for sums without a document, the client's rules — which
+`bank.py` writes; the skill `banka` describes it.
 
 ## Settings per kind
 
@@ -92,6 +105,7 @@ The file's `settings` override the profile; a document's own fields override bot
 | `accounting_date` | `tax_period` | as in sales (the converters' purchases default) |
 | `quantities` | `true` | quantities on the expense accounts |
 | `foreign_header_only` | `true` | a foreign supplier → header row + statement only (gross, no 4531, no diary) |
+| `strict_numbers` | `true` in `build.py` | a Bulgarian supplier's invoice or note in the diary whose number has letters is an error: Счетоводство Плюс refuses it (the user, 14.12.2026). `false` writes it as it is (the web application's behaviour) |
 | `currency_marker` | — | e.g. `"PV"`: a document not in euro gets its currency amount on the payable under this code; quantities are then dropped… |
 | `currency_with_quantities` | `false` | …unless this is `true` („Доставчик - количество (PV)“ in the web app) |
 | `diary_rule` | `vba` | how a document's diary type is decided: `vba` = the licensed module („Покупки“), `ai` = the AI Accounting lane (`purchases-diary.md`) |

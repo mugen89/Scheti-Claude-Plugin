@@ -47,6 +47,22 @@ no к.8а slot). к.9 = sum of the bases (к.22–к.25 excluded), к.10 = sum o
 ДДС вид | T or empty | к.8а | (empty) | к.9 без право на ДК (основа + ДДС) |
 к.10 / к.11 пълен ДК основа / ДДС | к.12 / к.13 частичен ДК основа / ДДС | …
 
+**A bank statement** (doc type 200, `bank.py`, the skill `banka`): one document
+for the month, whose partner is the firm itself, with one статия per operation
+and no diary row. A payment closes a партида by its code, in the marker's place:
+
+```
+1|200|20261130|30.11.2026|BG204123459|30.11.2026|3|Примерна Търговия ООД|
+1|1|411|D5031|||240||K4111|12|7|240||                                 ← подсметка 12, партида 7
+1|1|STTV|0|02.11 ф-ра 1204; АЛФА ООД, BG80BNBG96611020345678; 240,00
+1|2|621|D629|||2,5||K5031|||2,5||
+1|2|STTV|0|05.11 Такса превод; 2,50
+```
+
+Every статия has its own STTV row with its comment. A code is the number of an
+existing подсметка or партида; an account kept by партиди with none stops the
+import with „Нулева партида“.
+
 **STTV**: seq | 1 | STTV | вид статия (the kind of statement) | comment
 (≤255). The import specification's codes: 0 обикновена, 1 преоценка,
 2 служебен приход, 3 служебна валутна разлика, 4 приключване на ДДС,
@@ -55,12 +71,15 @@ no к.8а slot). к.9 = sum of the bases (к.22–к.25 excluded), к.10 = sum o
 with a diary row (Prod or POK): its code makes Счетоводство Плюс create a
 diary row, so an STTV row on a document outside the diary gives it an empty
 one. A document meant to have an empty or zero diary row (rare) gets that
-diary row itself; the STTV row then goes with it. A document outside the
+diary row itself; the STTV row then goes with it. An invoice or note outside the
 diary has no STTV row, and its comment is not written (`build.py` warns).
-`check_import.py` flags an STTV row without a diary row.
+`check_import.py` flags an STTV row without a diary row. A bank statement is
+the exception: its type (200) is not a ДДС document, and its STTV rows with
+code 0 only carry the comments.
 
 The comment: the converters remove `|`, write line breaks as spaces and cut
-it at 255 characters. Leave quotes out — they can confuse the reading of the
+it at 255 characters. An imported bank document showed only the first 200 in the
+program, „Универсален импорт. “ in front included — 180 of the comment itself. Leave quotes out — they can confuse the reading of the
 file (`build.py` warns, the office, 14.12.2026). For a протокол the office
 writes the invoice's number, „ф. <номер>“ — the protocols' default.
 

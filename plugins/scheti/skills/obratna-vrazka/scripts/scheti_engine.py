@@ -614,6 +614,7 @@ DOC_TYPES = {
     95: "Протокол за безвъзмездно предоставяне на хранителни стоки",
 }
 DEFAULT_NEGATIVE_DOC_TYPES = (3, 13, 23)
+BANK_DOC_TYPE = "200"                    # „Банково извлечение“ — outside the ДДС дневници (bank.py)
 
 # Sales — the дневник продажби category of a line → where it lands.
 # (base column, tax column, DDSVid, STTV code, label). Columns are the ledger's
@@ -721,6 +722,7 @@ DEFAULT_SETTINGS = {
         "accounting_date": "tax_period",
         "negative_doc_types": list(DEFAULT_NEGATIVE_DOC_TYPES),
         "foreign_header_only": True,
+        "strict_numbers": False,
         "currency_marker": None,
         "currency_with_quantities": False,
         "diary_rule": "vba",
@@ -889,6 +891,9 @@ def _text(ctx, value, what, required=False, greek=False):
             ctx.warn(f"{what}: гръцки букви заменени с латински ({s} → {lat}) — Windows-1251 не ги поддържа")
             s = lat
     return pipe_safe(s)
+
+
+INVOICE_DOC_TYPES = {"1", "2", "3", "11", "12", "13", "23"}   # фактури и известия (as insights.INVOICE_TYPES)
 
 
 def _doc_type(ctx, value, required=True):
@@ -1609,6 +1614,12 @@ def _purchase_document(ctx, doc, settings):
     if bulgarian is None:
         bulgarian = is_bulgarian_id(ident)
     header_only = bool(settings.get("foreign_header_only")) and not bulgarian
+    if settings.get("strict_numbers") and bulgarian and not header_only and resolved["emit_pok"] \
+            and str(code) in INVOICE_DOC_TYPES and re.search(r"[^\W\d_]", number or ""):
+        # Счетоводство Плюс refused such numbers in a real import (the user, 14.12.2026).
+        ctx.error(f"номер „{number}“ с букви на фактура от български доставчик — Счетоводство Плюс не го приема "
+                  f"(10 цифри, чл.114, ал.1, т.2 ЗДДС). Вземете номера от самата фактура или оставете документа "
+                  f"за ръчно въвеждане (build.py --skip-invalid записва останалите)")
     op_code, op_name = _operation(ctx, doc, settings, (main_code, main_name),
                                   need_name=(not header_only and resolved["emit_pok"]))
     cash = None if header_only else _cash(ctx, doc, settings)
@@ -2324,6 +2335,9 @@ def read_import_file(data):
             d["pok"] = {"vid": f[3], "ddsvid": f[4], "diff": f[5] if len(f) > 5 else "", "values": vals}
         elif tag == "STTV":
             d["sttv"] = {"code": f[3] if len(f) > 3 else "", "comment": "|".join(f[4:]) if len(f) > 4 else ""}
+            for st in d["statements"]:
+                if st["no"] == f[1]:
+                    st["comment"] = d["sttv"]["comment"]
         else:
             blocks_raw = f[3:]
             if blocks_raw and blocks_raw[-1] == "":
@@ -2346,7 +2360,7 @@ def read_import_file(data):
                                 f"Дт {dsum} ≠ Кт {ksum}")
             d["statements"].append(st)
     for d in out["documents"]:
-        if d["sttv"] is not None and d["prod"] is None and d["pok"] is None:
+        if d["sttv"] is not None and d["prod"] is None and d["pok"] is None and d["header"]["doc_type"] != BANK_DOC_TYPE:
             problems.append(f"документ {d['seq']}: ред STTV без ред в дневника — Счетоводство Плюс ще създаде "
                             f"празен ред в дневника")
     has_prod = any(d["prod"] for d in out["documents"])
@@ -2354,6 +2368,8 @@ def read_import_file(data):
     out["kind"] = "protocols" if has_prod and has_pok else "sales" if has_prod else "purchases" if has_pok else (
         "sales" if any(b["side"] == "K" and b["account"].startswith("7") for d in out["documents"]
                        for st in d["statements"] for b in st["blocks"]) else "purchases")
+    if out["documents"] and all(d["header"]["doc_type"] == BANK_DOC_TYPE for d in out["documents"]):
+        out["kind"] = "bank"
     out["protocol_numbers"], out["remarks"] = None, []
     if out["kind"] == "protocols":
         first, last, remarks = protocol_numbering(out["documents"])
@@ -2424,7 +2440,7 @@ def protocol_numbering(documents):
 
 
 def protocol_number_before(number):
-    """„0000001312“ → „0000001311“: the client's last protocol before a file that
+    """„0000000893“ → „0000000892“: the client's last protocol before a file that
     starts at this number."""
     prefix, value, width = _split_last_number(number)
     return prefix + str(max(value - 1, 0)).rjust(width, "0") if width else number
@@ -2450,7 +2466,7 @@ def money(v):
 
 
 KIND_TITLES = {"sales": "Продажби (Приходи)", "purchases": "Покупки (Разходи)",
-               "protocols": "Протоколи за самоначисляване"}
+               "protocols": "Протоколи за самоначисляване", "bank": "Банково извлечение"}
 
 
 def report(result, out_path=None):
@@ -2513,6 +2529,17 @@ def read_report(parsed, path=""):
             for col in sorted(parsed[key], key=lambda c: (-1 if c == "8a" else c)):
                 v = parsed[key][col]
                 lines.append(f"    {names.get(col, col)}: " + (f"{v} док." if col == "8a" else money(v)))
+    if parsed["kind"] == "bank":
+        for d in parsed["documents"]:
+            h, turnover = d["header"], {}
+            for st in d["statements"]:
+                for b in st["blocks"]:
+                    if b["account"].startswith(("503", "504")):
+                        turnover.setdefault(b["account"], {"D": ZERO, "K": ZERO})[b["side"]] += b["amount"] or ZERO
+            lines.append(f"  № {h['number']} от {h['date']}, папка {h['folder']}: {len(d['statements'])} статии; "
+                         + "; ".join(f"{a} Дт {money(t['D'])}, Кт {money(t['K'])}" for a, t in sorted(turnover.items())))
+        comments = [len(st.get("comment") or "") for d in parsed["documents"] for st in d["statements"]]
+        lines.append(f"  Коментари: {sum(1 for n in comments if n)}, най-дългият е {max(comments, default=0)} знака")
     if parsed.get("protocol_numbers"):
         first, last = parsed["protocol_numbers"]
         lines.append(f"  Номера на протоколите: {first} – {last}; преди този файл последният протокол на "

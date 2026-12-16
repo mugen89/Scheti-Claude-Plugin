@@ -5,9 +5,12 @@
 
 Values are None, str, int, float, bool, datetime.date or datetime.datetime.
 .xlsx uses openpyxl when it is installed and a small built-in reader when not;
-.xls needs xlrd (or the file saved as .xlsx). Text files: the encoding (UTF-8,
-UTF-16, Windows-1251) and the delimiter (; , TAB |) are detected; a file with no
-delimiter comes back as one column of whole lines (fixed-width exports).
+.xls uses xlrd when it is installed and opens the file, else xls_reader.py (the
+program's own .XLS reports always need the second). A file is read by what it
+is, not by its name: an .xls that is really a web page with a table, an .xlsx or
+text is read as that. Text files: the encoding (UTF-8, UTF-16, Windows-1251) and
+the delimiter (; , TAB |) are detected; a file with no delimiter comes back as
+one column of whole lines (fixed-width exports).
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ import os
 import re
 import zipfile
 import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
 
 
 class Sheet:
@@ -62,18 +66,18 @@ def load(path, sheet=None):
         raise TableError(f"файлът не съществува: {path}")
     if ext in (".xlsx", ".xlsm", ".xltx"):
         sheets = _load_xlsx(path)
-    elif ext == ".xls":
-        sheets = _load_xls(path)
     elif ext in (".csv", ".txt", ".tsv", ".prn", ".dat", ""):
         sheets = [_load_text(path)]
     else:
-        # Some programs export .xls that is really HTML or text; try by content.
+        # Programs and banks export .xls that is really a web page or text: by content.
         with open(path, "rb") as f:
-            head = f.read(8)
+            head = f.read(2048)
         if head.startswith(b"PK"):
             sheets = _load_xlsx(path)
         elif head.startswith(b"\xd0\xcf\x11\xe0"):
             sheets = _load_xls(path)
+        elif re.search(rb"<(!doctype html|html|table)", head.replace(b"\x00", b""), re.I):
+            sheets = _load_html(path)
         else:
             sheets = [_load_text(path)]
     if sheet is not None:
@@ -113,10 +117,10 @@ def _load_xlsx(path):
 _NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
        "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
        "rel": "http://schemas.openxmlformats.org/package/2006/relationships"}
-_DATE_FMT_IDS = set(range(14, 23)) | set(range(27, 37)) | set(range(45, 48)) | set(range(50, 59))
+DATE_FORMAT_IDS = set(range(14, 23)) | set(range(27, 37)) | set(range(45, 48)) | set(range(50, 59))
 
 
-def _is_date_format(code):
+def is_date_format(code):
     code = re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', "", code or "").lower()
     return bool(re.search(r"[dmy]", code)) and not re.fullmatch(r"[#0.,% ]*", code)
 
@@ -147,7 +151,7 @@ def _load_xlsx_builtin(path):
         if xfs is not None:
             for i, xf in enumerate(xfs.findall("m:xf", _NS)):
                 fid = int(xf.get("numFmtId", "0"))
-                if fid in _DATE_FMT_IDS or (fid in custom and _is_date_format(custom[fid])):
+                if fid in DATE_FORMAT_IDS or (fid in custom and is_date_format(custom[fid])):
                     date_styles.add(i)
     wbx = xml("xl/workbook.xml")
     pr = wbx.find("m:workbookPr", _NS)
@@ -206,17 +210,19 @@ def _load_xlsx_builtin(path):
 def _load_xls(path):
     try:
         import xlrd
-    except ImportError:
-        raise TableError("за .xls файлове е нужен модулът xlrd (pip install xlrd) — "
-                         "или отворете файла в Excel и го запазете като .xlsx")
-    try:
         book = xlrd.open_workbook(path)
-    except Exception as e:                                     # noqa: BLE001
-        with open(path, "rb") as f:
-            head = f.read(512).lower()
-        if b"<html" in head or b"<table" in head:
-            raise TableError("този .xls всъщност е HTML таблица — отворете го в Excel и го запазете като .xlsx")
-        raise TableError(f".xls файлът не може да се прочете: {e}")
+    except Exception:                                          # noqa: BLE001 — no xlrd, or a file it refuses
+        import xls_reader
+        try:
+            sheets = xls_reader.read(path)
+        except xls_reader.XlsError as e:
+            raise TableError(f".xls файлът не може да се прочете: {e}")
+        out = []
+        for name, rows in sheets:
+            _trim(rows)
+            out.append(Sheet(name, rows))
+        return out
+    import xls_reader
     out = []
     for sh in book.sheets():
         rows = []
@@ -237,11 +243,71 @@ def _load_xls(path):
                     row.append(int(v) if float(v).is_integer() else v)
                 elif cell.ctype == xlrd.XL_CELL_BOOLEAN:
                     row.append(bool(cell.value))
+                elif cell.ctype == xlrd.XL_CELL_ERROR:
+                    row.append(xls_reader.ERROR_TEXT.get(cell.value, "#N/A"))
                 else:
                     row.append(cell.value)
             rows.append(row)
         _trim(rows)
         out.append(Sheet(sh.name, rows))
+    return out
+
+
+# ----------------------------------------------------------------------------- html
+
+class _HtmlTables(HTMLParser):
+    """The rows of the tables in a web page; a cell over several columns fills them with blanks."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.tables, self._open, self._cell = [], [], None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "table":
+            self._open.append([])
+            self.tables.append(self._open[-1])
+        elif tag == "tr" and self._open:
+            self._end_cell()
+            self._open[-1].append([])
+        elif tag in ("td", "th") and self._open:
+            self._end_cell()
+            if not self._open[-1]:
+                self._open[-1].append([])
+            span = dict(attrs).get("colspan") or "1"
+            self._cell = ([], int(span) if span.isdigit() else 1)
+        elif tag == "br" and self._cell:
+            self._cell[0].append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in ("td", "th", "tr"):
+            self._end_cell()
+        elif tag == "table" and self._open:
+            self._end_cell()
+            self._open.pop()
+
+    def handle_data(self, data):
+        if self._cell:
+            self._cell[0].append(data)
+
+    def _end_cell(self):
+        if self._cell and self._open and self._open[-1]:
+            text = " ".join("".join(self._cell[0]).split())
+            self._open[-1][-1].extend([text or None] + [None] * (self._cell[1] - 1))
+        self._cell = None
+
+
+def _load_html(path):
+    text, enc = read_text(path)
+    parser = _HtmlTables()
+    parser.feed(text)
+    parser.close()
+    out = []
+    for i, rows in enumerate(parser.tables, start=1):
+        _trim(rows)
+        if rows:
+            out.append(Sheet(f"таблица {i}", rows, note=f"(уеб страница, {enc})"))
+    if not out:
+        raise TableError("файлът е уеб страница без таблица")
     return out
 
 

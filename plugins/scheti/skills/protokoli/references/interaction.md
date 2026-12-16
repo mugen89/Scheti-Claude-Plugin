@@ -79,7 +79,9 @@ second part).
 
 ## 5. Handing over a file
 
-Every finished import file is handed over the same way, in this order:
+Every finished import file is handed over the same way, in this order (a bank
+statement has no ledgers and its own list, `<file>_partidi.xlsx`: the skill
+`banka`, step 7):
 
 1. Where the files are: the `.txt` (for the import) and `<file>_pregled.xlsx`
    (the review workbook — the client's rows, the file flattened field by field,
@@ -116,15 +118,20 @@ never mixed.
   the client's history.
 - Never take another client's settings — unless the accountant names the
   client („като при …“).
-- **Two things are never remembered**: they change in Счетоводство Плюс
+- **Three things are never remembered**: they change in Счетоводство Плюс
   between imports, because the accountants also work by hand there. Ask for
   them every time, before the file:
   - the client's **last protocol number** (`build.py --last-protocol`) — the
     protocols must continue it with no gap or repeat;
   - the **partner numbers outside the EU** — from the current export of the
-    report „Асоциирани ИН по ЗДДС към подсметки“ (`general-truths.md` §4).
-  Neither goes into the profile, a mapping or a note. A remembered one leaves
-  a gap, a repeat, or a partner booked on someone else's sub-account.
+    report „Асоциирани ИН по ЗДДС към подсметки“ (`partners.py`,
+    `general-truths.md` §4). Only the names are kept: which partner of the
+    program a name in the client's files is;
+  - the **codes of open партиди**, for a bank statement — from the current report
+    „Състояние на всички партиди“ (the skill `banka`).
+  None goes into the profile, a mapping or a note. A remembered one leaves a
+  gap, a repeat, a partner booked on someone else's sub-account, or a payment
+  that closes someone else's invoice.
 - The clients folder (`scheti-clients/` in the working folder) is the
   plugin's memory: tell the accountant once to keep it and to work in the same
   folder.
