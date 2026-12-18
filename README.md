@@ -161,11 +161,11 @@ Claude като всеки разговор — за него важат пра�
   data-api.ecb.europa.eu). Ако го няма, Claude казва това и дава
   връзките.
 
-## Reporting — баланс и ОПР (нов, 0.1.0)
+## Reporting — баланс и ОПР (0.2.0)
 
 Плъгинът **reporting** съставя баланса и отчета за приходите и разходите —
 основата на годишния финансов отчет — от експортите на Счетоводство Плюс и
-показва как се образува всяка сума. Умението е `otcheti`.
+показва как се образува всяка сума.
 
 **Какво му трябва** — експортите на програмата за годината, от 01.01 до датата
 на отчета, както ги записва програмата (.XLS):
@@ -174,16 +174,19 @@ Claude като всеки разговор — за него важат пра�
   програмата я среже на 65 536 реда, дайте я на части;
 - „Главна книга“ — по желание, за проверка.
 
-**Какво прави** — три файла:
-- **„Отчети … .xlsx“** — балансът и ОПР в хиляди със сравнителните данни,
-  същото до цент, „Изчисления“ (от какво е всеки ред) и „Контроли“;
-- **„Съпоставяне … .xlsx“** — всяка сметка (или контрагент) със статията си от
-  падащ списък; формите и контролите са формули върху този избор.
-  Счетоводителят сменя статия и вижда отчета, а Claude записва избора като
-  правило за клиента;
-- **„Разгъваем отчет … .html“** — отваря се в браузъра, без интернет: от реда
-  до сметките и контрагентите, до месеците на сметката (начално салдо +
-  обороти = крайно, сверено с ведомостта), до статиите и документа.
+**Какво прави** — три файла, всеки със свое умение. Поискайте този, който
+ви трябва, или и трите:
+- `otcheti` — **„Отчети … .xlsx“**: балансът и ОПР в хиляди със
+  сравнителните данни, същото до цент, „Изчисления“ (от какво е всеки ред) и
+  „Контроли“;
+- `sapostavyane` — **„Съпоставяне … .xlsx“**: всяка сметка (или контрагент) със
+  статията си от падащ списък; формите и контролите са формули върху този
+  избор. Счетоводителят сменя статия и вижда отчета, а Claude записва избора
+  като правило за клиента;
+- `razgavaem-otchet` — **„Разгъваем отчет … .html“**: отваря се в браузъра,
+  без интернет: от реда до сметките и контрагентите, до месеците на сметката
+  (начално салдо + обороти = крайно, сверено с ведомостта), до статиите и
+  документа.
 
 Изборите за всеки клиент се пазят в `scheti-clients/<ЕИК>/reporting.json` и
 следващият отчет ги следва.
@@ -199,7 +202,7 @@ Claude като всеки разговор — за него важат пра�
 периода: пазете ги в папката на клиента и ги давайте само на онзи, който може
 да ги види.
 
-**Ограничения на 0.1.0:**
+**Ограничения:**
 - пълните форми по НСС, ОПР по същност; съкратените форми за микро и малки
   предприятия, ОПП, ОСК и приложението още ги няма;
 - изпробван е с книгите на една фирма — проверявайте всеки отчет: листа
@@ -241,15 +244,15 @@ More skills:
 The records stay in the working folder's `scheti-clients`. Claude talks to the
 user in Bulgarian.
 
-**Reporting** (`reporting@scheti`, new, 0.1.0): its skill `otcheti` builds the
-balance sheet and the income statement — the core of the annual financial
-statements — from Счетоводство Плюс's exports (the analytic trial balance with
-a sheet per month, the journal, optionally the general ledger). It writes the
-forms in thousands with the comparatives; a workbook where the accountant
-confirms which line each account goes to (drop-downs, formulas, checks), read
-back as the client's rules; and an offline HTML report that opens every line
-down to the accounts, partners, entries and documents. Full НСС forms only for
-now.
+**Reporting** (`reporting@scheti`, 0.2.0) builds the balance sheet and the
+income statement — the core of the annual financial statements — from
+Счетоводство Плюс's exports (the analytic trial balance with a sheet per month,
+the journal, optionally the general ledger), with a skill for each output:
+`otcheti` writes the forms in thousands with the comparatives;
+`sapostavyane` a workbook where the accountant confirms which line each account
+goes to (drop-downs, formulas, checks), read back as the client's rules;
+`razgavaem-otchet` an offline HTML report that opens every line down to the
+accounts, partners, entries and documents. Full НСС forms only for now.
 
 **Install.** Claude app: Plugins → Add → Add marketplace →
 `https://github.com/mugen89/Scheti-Claude-Plugin` → install `scheti` (code
