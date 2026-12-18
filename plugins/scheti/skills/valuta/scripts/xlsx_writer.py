@@ -9,9 +9,9 @@ formulas with a cached value, a few cell styles, column widths, frozen panes,
 an autofilter and merged cells. For the reports' workbooks also: a drop-down
 list from a range of another sheet (choice_from), defined names, rows grouped
 under a line (outline, with Excel's „+“), a highlight by a formula
-(conditional formatting), a box border, an indent and the print setup. Each
-of these is off unless used: a workbook that does not use them is written as
-before, byte for byte.
+(conditional formatting), a box border (grey, or in a colour given), an indent
+and the print setup. Each of these is off unless used: a workbook that does not
+use them is written as before, byte for byte.
 
     wb = Workbook()
     ws = wb.add_sheet("Документи")
@@ -356,6 +356,12 @@ def _display_length(v):
     return max((len(part) for part in str(v).split("\n")), default=0)
 
 
+def _box_xml(colour):
+    side = f'style="thin"><color rgb="FF{colour}"/>'
+    return (f"<border><left {side}</left><right {side}</right><top {side}</top><bottom {side}</bottom>"
+            "<diagonal/></border>")
+
+
 class Workbook:
     def __init__(self):
         self.sheets = []
@@ -388,10 +394,12 @@ class Workbook:
     def style(self, bold=False, italic=False, color=None, size=None, underline=False, fill=None,
               num_fmt=None, wrap=False, halign=None, valign=None, border_bottom=False, box=False, indent=0):
         """The index of a cell style; the same arguments give the same index.
-        Colours are RRGGBB hex. box: a thin border on every side; indent: levels of indent."""
+        Colours are RRGGBB hex. box: a thin border on every side — True for grey, or its colour (RRGGBB);
+        indent: levels of indent."""
+        box = box.upper() if isinstance(box, str) and box else bool(box)
         key = (bool(bold), bool(italic), (color or "").upper() or None, size, bool(underline),
                (fill or "").upper() or None, num_fmt, bool(wrap), halign, valign, bool(border_bottom),
-               bool(box), int(indent or 0))
+               box, int(indent or 0))
         if key in self._style_ids:
             return self._style_ids[key]
         font = (key[0], key[1], key[2], key[3], key[4])
@@ -431,18 +439,25 @@ class Workbook:
         for f in fills:
             out.append(f'<fill><patternFill patternType="solid"><fgColor rgb="FF{f}"/><bgColor indexed="64"/></patternFill></fill>')
         out.append("</fills>")
-        boxed = any(key[11] for key in self._xfs[1:])
-        out.append(f'<borders count="{3 if boxed else 2}"><border><left/><right/><top/><bottom/><diagonal/></border>'
+        boxed = any(key[11] is True for key in self._xfs[1:])
+        colours = []                                    # the boxes in a colour given, after the grey one
+        for key in self._xfs[1:]:
+            if isinstance(key[11], str) and key[11] not in colours:
+                colours.append(key[11])
+        out.append(f'<borders count="{(3 if boxed else 2) + len(colours)}"><border><left/><right/><top/><bottom/><diagonal/></border>'
                    '<border><left/><right/><top/><bottom style="thin"><color rgb="FF808080"/></bottom><diagonal/></border>'
-                   + ('<border><left style="thin"><color rgb="FFA6A6A6"/></left><right style="thin"><color rgb="FFA6A6A6"/>'
-                      '</right><top style="thin"><color rgb="FFA6A6A6"/></top><bottom style="thin"><color rgb="FFA6A6A6"/>'
-                      '</bottom><diagonal/></border>' if boxed else "")
+                   + (_box_xml("A6A6A6") if boxed else "") + "".join(_box_xml(c) for c in colours)
                    + "</borders>")
         out.append('<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>')
         out.append(f'<cellXfs count="{len(self._xfs)}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>')
         for key in self._xfs[1:]:
             bold, italic, color, size, underline, fill, num_fmt, wrap, halign, valign, border, box, indent = key
-            border_id = 2 if box else (1 if border else 0)
+            if box is True:
+                border_id = 2
+            elif box:
+                border_id = (3 if boxed else 2) + colours.index(box)
+            else:
+                border_id = 1 if border else 0
             font_id = fonts.index((bold, italic, color, size, underline))
             fill_id = 2 + fills.index(fill) if fill else 0
             fmt_id = _BUILTIN_FORMATS.get(num_fmt, 164 + self._formats.index(num_fmt) if num_fmt in self._formats else 0) \

@@ -30,6 +30,19 @@ ZERO = Decimal(0)
 SIDE_TITLE = {"А": "АКТИВ", "П": "ПАСИВ"}
 TOTAL_TEXT = {"А": "СУМА НА АКТИВА (А + Б + В + Г)", "П": "СУМА НА ПАСИВА (А + Б + В + Г)"}
 
+# The colours of the forms — the same as the page's (explorer_template.html): the актив and the приходи
+# green, the пасив and the разходи red; by the level of a row: a bar (the side and its total), a section, a
+# group; the lines grey, the parts white. Each pair is (the current period, the year before): every second
+# amount column a shade darker. The grid is thin and black.
+TONES = {
+    "green": {"bar": ("008000", "007400"), "section": ("CCFFCC", "B9E7B9"), "group": ("D8E4BC", "C4CFAA")},
+    "red": {"bar": ("953735", "873130"), "section": ("E6B8B7", "D1A7A6"), "group": ("F2DCDB", "DBC7C7")},
+}
+PLAIN = {"line": ("EAEAEA", "D4D4D4"), "part": ("FFFFFF", "E7E7E7")}
+GRID = "000000"
+BALANCE_COLOUR = {"А": "green", "П": "red"}
+INCOME_COLOUR = {"Р": "red", "П": "green"}
+
 
 def children(rows):
     kids = defaultdict(list)
@@ -79,7 +92,7 @@ def balance_rows(model, side):
 
     def add(kind, code, text, level, due=None, sums=None):
         rows.append({"kind": kind, "code": code, "text": text, "level": level, "due": due, "sums": sums or [],
-                     **amounts(code, due)})
+                     "line_kind": sheet[code]["kind"], **amounts(code, due)})
         return len(rows) - 1
 
     def due_rows(code, level):
@@ -155,26 +168,59 @@ def income_rows(model, side_codes, total):
 
 
 # ----------------------------------------------------------------------------- writing
+def balance_tone(r):
+    """The level a row of the баланс is coloured by: bar, section, group, line or part."""
+    if r["kind"] == "grand":
+        return "bar"
+    if r["kind"] in ("part", "due"):
+        return "part"
+    return r["line_kind"] if r["line_kind"] in ("section", "group") else "line"
+
+
+def income_tone(r):
+    """The level a row of the ОПР is coloured by: the „Всичко“ rows a bar, the totals of the side and the
+    results a section, the operating and financial totals a group."""
+    if r["kind"] in ("line", "part"):
+        return r["kind"]
+    if r["code"].endswith("-всичко"):
+        return "bar"
+    return "section" if r["kind"] == "result" or r["code"] in ("Р-общо", "П-общо") else "group"
+
+
 class Styles:
     def __init__(self, wb):
         s = wb.style
-        self.title = s(bold=True, size=14, halign="center")
+        self.title = s(bold=True, size=16, halign="center")
+        self.firm = s(bold=True, size=12, halign="center")
         self.sub = s(halign="center")
         self.note = s(italic=True, color="595959")
-        self.head = s(bold=True, fill="D9E1F2", wrap=True, halign="center", valign="center", box=True)
+        self.head = s(bold=True, size=10, fill="D9D9D9", wrap=True, halign="center", valign="center", box=GRID)
         self.k = {}
         self.wb = wb
 
-    def cell(self, kind, level, money, exact):
-        key = (kind, level, money, exact)
+    def column_head(self, prior=False):
+        """A heading of the forms' columns: white, the year before's a shade darker."""
+        return self.wb.style(bold=True, size=10, fill=PLAIN["part"][1] if prior else None, wrap=True,
+                             halign="center", valign="center", box=GRID)
+
+    def bar(self, colour):
+        """A side's title and its total: white on the side's colour."""
+        return self.wb.style(bold=True, size=10, color="FFFFFF", fill=TONES[colour]["bar"][0], halign="center",
+                             valign="center", box=GRID)
+
+    def cell(self, colour, tone, what, exact=False, prior=False, level=0, due=False):
+        """A cell of a form: what is the text, the code or the money; prior: the year before's column."""
+        key = (colour, tone, what, exact, prior, level, due)
         if key not in self.k:
-            fmt = ("#,##0.00" if exact else "#,##0") if money else None
-            bold = kind in ("head", "total", "grand", "result")
-            fill = {"total": "F2F2F2", "grand": "D9E1F2", "result": "F2F2F2"}.get(kind)
-            italic = kind in ("part", "due")
-            self.k[key] = self.wb.style(bold=bold, italic=italic, fill=fill, num_fmt=fmt, box=True, wrap=not money,
-                                        indent=0 if money else level, valign="top",
-                                        color="595959" if kind == "due" else None)
+            fill = (TONES[colour].get(tone) or PLAIN[tone])[1 if prior else 0]
+            bar = tone == "bar"
+            ink = "FFFFFF" if bar else "595959" if due or what == "code" else None
+            self.k[key] = self.wb.style(
+                bold=tone in ("bar", "section", "group") and what != "code", italic=tone == "part" and what == "text",
+                color=ink, size=9 if what == "code" else 10, fill=None if fill == "FFFFFF" else fill,
+                num_fmt=("#,##0.00" if exact else "#,##0") if what == "money" else None, wrap=what == "text",
+                halign="center" if bar and what == "text" else None, valign="center",
+                indent=level if what == "text" and not bar else 0, box=GRID)
         return self.k[key]
 
 
@@ -186,7 +232,7 @@ def _units(model, exact):
 def _header(ws, st, model, title, exact, last_col):
     ws.set(1, 1, title, st.title)
     ws.merge(1, 1, 1, last_col)
-    ws.set(2, 1, f"на {model['firm']}" + (f", ЕИК {model['eik']}" if model["eik"] else ""), st.sub)
+    ws.set(2, 1, f"на {model['firm']}" + (f", ЕИК {model['eik']}" if model["eik"] else ""), st.firm)
     ws.merge(2, 1, 2, last_col)
     when = (f"към {R.bg_date(model['end'])} г." if title.startswith("БАЛАНС") else
             f"за периода {R.bg_date(model['start'])} – {R.bg_date(model['end'])} г.")
@@ -200,20 +246,22 @@ def _balance_sheet(wb, st, model, exact):
     _header(ws, st, model, "БАЛАНС", exact, 9)
     heads = ["Раздели, групи, статии", "код", "Текущ период", "Предходна година"]
     for col, side in ((1, "А"), (6, "П")):
-        ws.set(5, col, SIDE_TITLE[side], st.head)
+        bar = st.bar(BALANCE_COLOUR[side])
+        for j in range(4):
+            ws.set(5, col + j, SIDE_TITLE[side] if j == 0 else None, bar)
         ws.merge(5, col, 5, col + 3)
         for j, h in enumerate(heads):
-            ws.set(6, col + j, h, st.head)
-        ws.set(7, col + 2, R.bg_date(model["end"]), st.head)
-        ws.set(7, col + 3, R.bg_date(model["prior_end"]), st.head)
-        ws.set(7, col, "", st.head)
-        ws.set(7, col + 1, "", st.head)
+            ws.set(6, col + j, h, st.column_head(prior=j == 3))
+        ws.set(7, col + 2, R.bg_date(model["end"]), st.column_head())
+        ws.set(7, col + 3, R.bg_date(model["prior_end"]), st.column_head(prior=True))
+        ws.set(7, col, "", st.column_head())
+        ws.set(7, col + 1, "", st.column_head())
     left, right = balance_rows(model, "А"), balance_rows(model, "П")
     n = max(len(left), len(right))
     # the grand totals on the same row
     left = left[:-1] + [{"kind": "blank"}] * (n - len(left)) + left[-1:]
     right = right[:-1] + [{"kind": "blank"}] * (n - len(right)) + right[-1:]
-    for rows, col in ((left, 1), (right, 6)):
+    for rows, col, side in ((left, 1, "А"), (right, 6, "П")):
         real = [r for r in rows if r["kind"] != "blank"]
         index = {id(r): i for i, r in enumerate(real)}
         at = {}
@@ -221,7 +269,7 @@ def _balance_sheet(wb, st, model, exact):
             if r["kind"] == "blank":
                 continue
             at[index[id(r)]] = 8 + i
-        _put_rows(ws, st, real, at, col, exact)
+        _put_rows(ws, st, real, at, col, exact, BALANCE_COLOUR[side])
     ws.widths.update({1: 58, 2: 11, 3: 14, 4: 14, 5: 2, 6: 58, 7: 11, 8: 14, 9: 14})
     ws.freeze = "A8"
     ws.landscape = ws.fit_width = True
@@ -229,23 +277,25 @@ def _balance_sheet(wb, st, model, exact):
     return ws
 
 
-def _put_rows(ws, st, rows, at, col, exact):
+def _put_rows(ws, st, rows, at, col, exact, colour):
     for i, r in enumerate(rows):
         row = at[i]
-        ws.set(row, col, r["text"], st.cell(r["kind"], r["level"], False, exact))
-        ws.set(row, col + 1, "" if r["kind"] == "due" else r["code"], st.cell("part", 0, False, exact))
+        tone, due = balance_tone(r), r["kind"] == "due"
+        ws.set(row, col, r["text"], st.cell(colour, tone, "text", exact, level=r["level"], due=due))
+        ws.set(row, col + 1, "" if due else r["code"], st.cell(colour, tone, "code", exact))
         if r["kind"] == "head":
-            for c in (col + 2, col + 3):
-                ws.set(row, c, None, st.cell("head", 0, True, exact))
+            for j, c in enumerate((col + 2, col + 3)):
+                ws.set(row, c, None, st.cell(colour, tone, "money", exact, prior=j == 1))
             continue
         for j, which in enumerate(("cur", "pri")):
             value = r[which][0] if exact else r[which][1]
             c = col + 2 + j
+            style = st.cell(colour, tone, "money", exact, prior=j == 1, due=due)
             if r.get("sums"):
                 refs = ",".join(X.ref(at[s], c) for s in r["sums"])
-                ws.set(row, c, X.Formula(f"SUM({refs})", value), st.cell(r["kind"], 0, True, exact))
+                ws.set(row, c, X.Formula(f"SUM({refs})", value), style)
             else:
-                ws.set(row, c, value, st.cell(r["kind"], 0, True, exact))
+                ws.set(row, c, value, style)
 
 
 def _sign(ws, st, model, row):
@@ -259,11 +309,13 @@ def _income_sheet(wb, st, model, exact):
     _header(ws, st, model, "ОТЧЕТ ЗА ПРИХОДИТЕ И РАЗХОДИТЕ", exact, 9)
     heads = ["Наименование на разходите", "код", "Текущ период", "Предходна година"]
     heads_p = ["Наименование на приходите", "код", "Текущ период", "Предходна година"]
-    for col, title, hs in ((1, "РАЗХОДИ", heads), (6, "ПРИХОДИ", heads_p)):
-        ws.set(5, col, title, st.head)
+    for col, title, hs, colour in ((1, "РАЗХОДИ", heads, "red"), (6, "ПРИХОДИ", heads_p, "green")):
+        bar = st.bar(colour)
+        for j in range(4):
+            ws.set(5, col + j, title if j == 0 else None, bar)
         ws.merge(5, col, 5, col + 3)
         for j, h in enumerate(hs):
-            ws.set(6, col + j, h, st.head)
+            ws.set(6, col + j, h, st.column_head(prior=j == 3))
     row = 7
     if model["opr"]["values"] is None:
         ws.set(row, 1, "Няма хронология: ОПР не е съставен.", st.note)
@@ -292,15 +344,17 @@ def _income_sheet(wb, st, model, exact):
 
 
 def _income_cell(ws, st, row, col, r, exact, placed, statement=None):
-    ws.set(row, col, r["text"], st.cell(r["kind"], r["level"], False, exact))
-    ws.set(row, col + 1, r["code"], st.cell("part", 0, False, exact))
+    colour, tone = INCOME_COLOUR[r["code"][0]], income_tone(r)
+    ws.set(row, col, r["text"], st.cell(colour, tone, "text", exact, level=r["level"]))
+    ws.set(row, col + 1, r["code"], st.cell(colour, tone, "code", exact))
     for j, which in enumerate(("cur", "pri")):
         c = col + 2 + j
         value = r[which][0] if exact else r[which][1]
         formula = None
         if statement is not None:
             formula = _income_formula(r["code"], statement, placed, c)
-        ws.set(row, c, X.Formula(formula, value) if formula else value, st.cell(r["kind"], 0, True, exact))
+        ws.set(row, c, X.Formula(formula, value) if formula else value,
+               st.cell(colour, tone, "money", exact, prior=j == 1))
         placed[(r["code"], j)] = X.ref(row, c)
     placed[(r["code"], "col")] = col
 
@@ -453,8 +507,9 @@ def _calc_sheet(wb, st, model):
 # ----------------------------------------------------------------------------- Контроли, Данни
 def checks_sheet(wb, st, model, name="Контроли"):
     ws = wb.add_sheet(name)
-    ok, bad, info = (wb.style(fill="C6EFCE", halign="center", bold=True), wb.style(fill="FFC7CE", halign="center", bold=True),
-                     wb.style(fill="FFEB9C", halign="center", bold=True))
+    ok, bad, info = (wb.style(fill="C6EFCE", halign="center", valign="top", bold=True),
+                     wb.style(fill="FFC7CE", halign="center", valign="top", bold=True),
+                     wb.style(fill="FFEB9C", halign="center", valign="top", bold=True))
     wrap = wb.style(wrap=True, valign="top")
     ws.append(["Група", "Резултат", "Описание"], style=st.head)
     for c in model["checks"]:
@@ -463,6 +518,7 @@ def checks_sheet(wb, st, model, name="Контроли"):
     ws.widths.update({1: 18, 2: 10, 3: 120})
     ws.freeze = "A2"
     ws.filter = (1, 1, 3)
+    ws.landscape = ws.fit_width = True
     return ws
 
 

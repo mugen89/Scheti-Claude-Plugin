@@ -161,7 +161,7 @@ Claude като всеки разговор — за него важат пра�
   data-api.ecb.europa.eu). Ако го няма, Claude казва това и дава
   връзките.
 
-## Reporting — баланс и ОПР (0.3.0)
+## Reporting — баланс и ОПР (0.4.0)
 
 Плъгинът **reporting** съставя баланса и отчета за приходите и разходите —
 основата на годишния финансов отчет — от експортите на Счетоводство Плюс и
@@ -190,6 +190,11 @@ Claude като всеки разговор — за него важат пра�
 
 Изборите за всеки клиент се пазят в `scheti-clients/<ЕИК>/reporting.json` и
 следващият отчет ги следва.
+
+**Вид.** Балансът и ОПР са оцветени по страна и ниво: активът и приходите в
+зелено, пасивът и разходите в червено, разделите и групите в по-светли
+тонове, а предходната година — с една степен по-тъмна. Така е в „Отчети“ и в
+„Разгъваем отчет“ (там и в тъмна тема, и при печат).
 
 **История и обратна връзка** — умението `obratna-vrazka-otcheti`. Всеки
 отчет се записва в историята на клиента (до неговия `reporting.json`), а
@@ -254,7 +259,7 @@ More skills:
 The records stay in the working folder's `scheti-clients`. Claude talks to the
 user in Bulgarian.
 
-**Reporting** (`reporting@scheti`, 0.3.0) builds the balance sheet and the
+**Reporting** (`reporting@scheti`, 0.4.0) builds the balance sheet and the
 income statement — the core of the annual financial statements — from
 Счетоводство Плюс's exports (the analytic trial balance with a sheet per month,
 the journal, optionally the general ledger), with a skill for each output:
@@ -263,6 +268,8 @@ the journal, optionally the general ledger), with a skill for each output:
 goes to (drop-downs, formulas, checks), read back as the client's rules;
 `razgavaem-otchet` an offline HTML report that opens every line down to the
 accounts, partners, entries and documents. Full НСС forms only for now.
+The statements are coloured by side and level (assets and income green,
+liabilities and expenses red), in the forms and in the HTML report.
 Every report is recorded in the client's history, and
 `obratna-vrazka-otcheti` records the accountants' feedback and decisions and
 exports them, with the history, for the developer (optionally anonymized).
