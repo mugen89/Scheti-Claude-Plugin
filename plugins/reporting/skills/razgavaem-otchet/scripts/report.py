@@ -2,8 +2,9 @@
 """report — the баланс and the ОПР of a period, in the three outputs.
 
     python report.py ОВ.XLS Хронология.XLS [Хронология_2.XLS …] [ГК.XLS] --out ПАПКА
-                     [--client reporting.json] [--to 2026-09-30] [--only forms,mapping,explorer] [--json]
-    python report.py ОВ.XLS Хронология.XLS --client reporting.json --read-back Съпоставяне.xlsx [--save]
+                     [--clients scheti-clients --eik 123456786] [--to 2026-09-30] [--only forms,mapping,explorer] [--json]
+    python report.py ОВ.XLS Хронология.XLS --clients scheti-clients --eik 123456786 --read-back Съпоставяне.xlsx [--save]
+    (--client reporting.json names the client's file directly, as before)
 
 The outputs (reporting/references/outputs.md):
   forms     „Отчети … .xlsx“ — the official forms (баланс, ОПР) in thousands and to the cent, with the
@@ -20,6 +21,10 @@ typical ones, where the ведомост's opening difference goes, and per bala
 holds — an account split by amount, the part of a liability due after one year, the ОПР of the year before.
 --read-back takes the workbook back after the accountant changed lines: the changes become the client's
 rules (shown, and written with --save).
+
+With --clients and --eik the client's file is scheti-clients/<ЕИК>/reporting.json (a client's first report
+uses the typical rules), and every run is recorded in the client's history, reporting-history.jsonl: a
+report built, a workbook read back, rules saved, files it could not read, a failure (report_log.py).
 
 Every figure comes from the books and the client's file; nothing is typed. Exit 0, 2 on an input error.
 """
@@ -39,6 +44,7 @@ sys.path.insert(0, _HERE)
 import books  # noqa: E402
 import rounding  # noqa: E402
 import statements as ST  # noqa: E402
+import report_log as LOG  # noqa: E402
 import scheti_engine as E  # noqa: E402
 
 ZERO = Decimal(0)
@@ -485,40 +491,92 @@ def main(argv=None):
     ap.add_argument("--out", help="where to write the outputs (a folder)")
     ap.add_argument("--only", help="forms, mapping, explorer (comma-separated); all by default")
     ap.add_argument("--read-back", help="a Съпоставяне workbook the accountant changed")
-    ap.add_argument("--save", action="store_true", help="with --read-back: write the changes into --client")
+    ap.add_argument("--save", action="store_true", help="with --read-back: write the changes into the client's file")
+    ap.add_argument("--clients", help="the scheti-clients folder: with --eik the client's file is "
+                    "<clients>/<ЕИК>/reporting.json (a new client: the typical rules), and every run is recorded in "
+                    "the client's history (report_log.py)")
+    ap.add_argument("--eik", help="the client's ЕИК, with --clients")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    root, eik, new_client = client_place(a)
+    try:
+        return run(a, root, eik, new_client)
+    except E.InputError as e:
+        if root:
+            LOG.record(root, eik, LOG.error_entry(a.files, e))
+        raise
+    except Exception as e:
+        if root:
+            LOG.record(root, eik, LOG.error_entry(a.files, e, crashed=True))
+        raise
+
+
+def client_place(a):
+    """(the scheti-clients folder, the ЕИК, a new client?) — where the client's file is and where the run is
+    recorded: --clients with --eik, or a --client file in its client's folder; (None, None, False) otherwise."""
+    if a.clients or a.eik:
+        if a.client:
+            raise E.InputError("дайте или --client, или --clients с --eik")
+        if not (a.clients and a.eik):
+            raise E.InputError("--clients и --eik вървят заедно: папката scheti-clients и ЕИК на клиента")
+        root, eik = os.path.abspath(a.clients), LOG.eik_of(a.eik)
+        a.client = os.path.join(root, eik, LOG.CLIENT_FILE)
+        return root, eik, not os.path.exists(a.client)
+    if a.client:
+        root, eik = LOG.client_of_file(a.client)
+        return root, eik, False
+    return None, None, False
+
+
+def run(a, root, eik, new_client):
     data = ST.load_data()
     first_time = bool(a.read_back and a.save and a.client and not os.path.exists(a.client))
-    client = load_client(None if first_time else a.client, data)
+    client = load_client(None if first_time or new_client else a.client, data)
+    if eik:
+        client["eik"] = client.get("eik") or eik
     book, journal, ledger = load_books(a.files)
     until = _dt.date.fromisoformat(a.to) if a.to else None
     model = build(book, journal, ledger, client, until, data)
     if a.read_back:
         import workbook
         changes = workbook.read_back(a.read_back, model)
-        print(workbook.describe_changes(changes))
+        described = workbook.describe_changes(changes)
+        print(described)
         if a.save:
             if not a.client:
-                raise E.InputError("--save иска --client (файла, в който да се запишат правилата)")
+                raise E.InputError("--save иска клиента (--clients с --eik, или --client): там се записват правилата")
             workbook.apply_changes(client, changes)
             client["firm"] = client.get("firm") or model["firm"]
             save_client(a.client, client)
             print(f"записано в {a.client}")
+        if root:
+            _recorded(LOG.record(root, eik, LOG.readback_entry(model, a.read_back, described, bool(a.save))))
         return 0
     which = OUTPUTS if not a.only else tuple(x.strip() for x in a.only.split(",") if x.strip())
     for w in which:
         if w not in OUTPUTS:
             raise E.InputError(f"--only: „{w}“ (forms, mapping, explorer)")
     done = write_outputs(model, a.out, which) if a.out else {}
+    history = LOG.record(root, eik, LOG.report_entry(model, done, a.out)) if root else None
     if a.json:
         print(json.dumps({"firm": model["firm"], "start": _iso(model["start"]), "end": _iso(model["end"]),
                           "balance": model["balance"]["current"]["values"],
-                          "opr": model["opr"]["values"], "checks": model["checks"], "outputs": done},
+                          "opr": model["opr"]["values"], "checks": model["checks"], "outputs": done,
+                          "history": history or ""},
                          ensure_ascii=False, default=str, indent=1))
     else:
         print(summary(model, done))
+        if new_client:
+            print(f"клиент {eik}: още няма свои правила — отчетът е по типичните (файлът с правилата му се "
+                  "създава, когато се запишат)")
+        if root:
+            _recorded(history)
     return 0
+
+
+def _recorded(path):
+    if not path:
+        print("(историята на клиента не е записана — папката scheti-clients не може да се пише)")
 
 
 if __name__ == "__main__":

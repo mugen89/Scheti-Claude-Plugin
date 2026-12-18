@@ -35,14 +35,17 @@ The totals are formulas over the lines. The ОПР needs the хронологи�
 1. **What is wanted, and the exports**: `workflow.md` §1–2.
 2. **Build**:
    ```
-   python "<skill-dir>/scripts/report.py" "<ведомост>.XLS" "<хронология>.XLS" ["<главна книга>.XLS"] --client "<work>/scheti-clients/<ЕИК>/reporting.json" --out "<work>/<папка>" --only forms
+   python "<skill-dir>/scripts/report.py" "<ведомост>.XLS" "<хронология>.XLS" ["<главна книга>.XLS"] --clients "<work>/scheti-clients" --eik <ЕИК> --out "<work>/<папка>" --only forms
    ```
-   Leave out `--client` while the client has no file yet.
+   The ЕИК is the client's (`workflow.md` §1); a client without its own rules
+   yet gets the typical ones. Every run is recorded in the client's history.
 3. **Show**, in one message (`workflow.md` §3): the summary, what is not right,
    the „?“ questions with the plugin's proposals, where the file is.
 4. **The answers** go into the client's file (`workflow.md` §5); build again.
    When there are many lines to place, propose `sapostavyane`: the accountant
    chooses them in Excel and the plugin reads the choices back.
+   **When the accountant says something is wrong**, or answers a question:
+   ask, fix, and record it (`workflow.md` §6) — „Записах го като R-0007“.
 5. **Hand over**, in Bulgarian and briefly:
    - where the workbook is, and its sheets in one line;
    - the lines the rounding corrected, if any (they are in „Изчисления“);
@@ -50,13 +53,15 @@ The totals are formulas over the lines. The ОПР needs the хронологи�
    - the workbook holds the client's books: send it only to whom may see them;
    - then one line offering the other two: „Ако искате да проверите
      съпоставянето сметка → статия или да видите как се образува всеки ред до
-     документите — кажете.“
+     документите — кажете.“;
+   - and one inviting feedback: „Ако нещо в отчета не е както трябва — кажете
+     ми какво и защо; записвам го за разработчика.“
 
 ## References
 
 | file | read it for |
 |---|---|
-| `references/workflow.md` | the common part: exports, the script, the questions, the client's file, the rules |
+| `references/workflow.md` | the common part: exports, the script, the questions, the client's file and history, recording feedback and decisions, the rules |
 | `references/outputs.md` | the three outputs, the client's file, reading the workbook back |
 | `references/balance-sheet.md` | the баланс: the forms, the codes, from the ведомост to the lines |
 | `references/income-statement.md` | the ОПР: the forms, the lines and their sources, the result |

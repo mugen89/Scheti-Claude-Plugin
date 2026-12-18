@@ -161,7 +161,7 @@ Claude като всеки разговор — за него важат пра�
   data-api.ecb.europa.eu). Ако го няма, Claude казва това и дава
   връзките.
 
-## Reporting — баланс и ОПР (0.2.0)
+## Reporting — баланс и ОПР (0.3.0)
 
 Плъгинът **reporting** съставя баланса и отчета за приходите и разходите —
 основата на годишния финансов отчет — от експортите на Счетоводство Плюс и
@@ -191,6 +191,15 @@ Claude като всеки разговор — за него важат пра�
 Изборите за всеки клиент се пазят в `scheti-clients/<ЕИК>/reporting.json` и
 следващият отчет ги следва.
 
+**История и обратна връзка** — умението `obratna-vrazka-otcheti`. Всеки
+отчет се записва в историята на клиента (до неговия `reporting.json`), а
+забележките и решенията на счетоводителя — в дневник за разработчика
+(R-0001, R-0002 …). Кажете „изпрати лога на отчетите“: Claude прави Excel
+файл (и копие .json) с обратната връзка, историята и правилата на клиентите —
+изпратете го на разработчика. Файлът е с имената на клиентите; ако ще излезе
+от офиса, кажете — имената на клиентите, контрагентите и файловете се
+заменят.
+
 **Инсталиране.** От същия пазар: в приложението Claude — Customize → Plugins →
 пазарът Scheti-Claude-Plugin → **reporting** → Install. Ако пазарът е добавен
 отпреди, първо „⋯“ → Check for updates и пълен рестарт на приложението, за да
@@ -200,7 +209,8 @@ Claude като всеки разговор — за него важат пра�
 **Данни.** Скриптовете на reporting не излизат в интернет. Трите файла
 съдържат книгите на клиента — разгъваемият отчет има всички статии за
 периода: пазете ги в папката на клиента и ги давайте само на онзи, който може
-да ги види.
+да ги види. Историята и дневникът за разработчика не съдържат статиите — само
+итоговете, проверките и забележките.
 
 **Ограничения:**
 - пълните форми по НСС, ОПР по същност; съкратените форми за микро и малки
@@ -244,7 +254,7 @@ More skills:
 The records stay in the working folder's `scheti-clients`. Claude talks to the
 user in Bulgarian.
 
-**Reporting** (`reporting@scheti`, 0.2.0) builds the balance sheet and the
+**Reporting** (`reporting@scheti`, 0.3.0) builds the balance sheet and the
 income statement — the core of the annual financial statements — from
 Счетоводство Плюс's exports (the analytic trial balance with a sheet per month,
 the journal, optionally the general ledger), with a skill for each output:
@@ -253,6 +263,9 @@ the journal, optionally the general ledger), with a skill for each output:
 goes to (drop-downs, formulas, checks), read back as the client's rules;
 `razgavaem-otchet` an offline HTML report that opens every line down to the
 accounts, partners, entries and documents. Full НСС forms only for now.
+Every report is recorded in the client's history, and
+`obratna-vrazka-otcheti` records the accountants' feedback and decisions and
+exports them, with the history, for the developer (optionally anonymized).
 
 **Install.** Claude app: Plugins → Add → Add marketplace →
 `https://github.com/mugen89/Scheti-Claude-Plugin` → install `scheti` (code

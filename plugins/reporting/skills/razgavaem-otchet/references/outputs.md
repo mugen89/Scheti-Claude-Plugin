@@ -1,4 +1,4 @@
-# The three outputs and the client's file
+# The three outputs, the client's file and its history
 
 `scripts/report.py` writes three files for a client and a date, from the same
 model. Every figure comes from the books and the client's file; nothing is
@@ -10,6 +10,7 @@ typed. The files hold the client's books: they stay in the accountant's folder.
 3. „Разгъваем отчет … .html“ — the report that opens down to the documents
 4. The client's file (reporting.json)
 5. Reading the workbook back
+6. The client's history and the feedback
 
 ## 1. „Отчети … .xlsx“ — the forms
 
@@ -71,7 +72,10 @@ can be bookmarked or sent to a colleague who has the same file.
 ## 4. The client's file (reporting.json)
 
 What only the accountant knows, kept in the client's folder
-(`scheti-clients/<ЕИК>/reporting.json`). Every key is optional.
+(`scheti-clients/<ЕИК>/reporting.json`). Every key is optional. The script
+finds it by `--clients <scheti-clients> --eik <ЕИК>`; `--client <file>` names
+it directly. A client without the file gets the typical rules; the file is
+made on the first `--save`.
 
 ```json
 {
@@ -117,7 +121,7 @@ What only the accountant knows, kept in the client's folder
 ## 5. Reading the workbook back
 
 ```
-python report.py <files> --client <reporting.json> --read-back "<Съпоставяне>.xlsx" [--save]
+python report.py <files> --clients <scheti-clients> --eik <ЕИК> --read-back "<Съпоставяне>.xlsx" [--save]
 ```
 
 - Without `--save` it only lists the changes: each changed line against the
@@ -126,3 +130,24 @@ python report.py <files> --client <reporting.json> --read-back "<Съпоста�
 - With `--save` the changes become the client's rules (the file is created on
   the first save). A balance rule holds for both dates.
 - Then build again: the new workbook has nothing left to change.
+
+## 6. The client's history and the feedback
+
+`report.py` records every run for a client it knows (`--clients` with
+`--eik`, or a `--client` file in its client's folder) in
+`scheti-clients/<ЕИК>/reporting-history.jsonl`, one line per run:
+
+| event | what it keeps |
+|---|---|
+| отчет | the date, the exports' names, the outputs, the totals (актив, пасив, приходи, разходи, резултат), the checks (✓, ✗, ?) with the texts of ✗ and ?, how many rules the client has |
+| съпоставяне | a workbook read back: the changes and the „!“ lines |
+| правила | the same, saved as the client's rules |
+| не е прочетено | the exports' names and the input error |
+| срив | the exports' names, the error and where it happened in the scripts |
+
+The history keeps none of the entries: of the books only the totals and the
+checks' texts, of the folders only the output folder, which an export leaves
+out. The accountants' feedback and decisions are
+`scheti-clients/_feedback/reporting-feedback.jsonl` (R-0001 …), apart from the
+import plugin's. `report_log.py` lists both and exports them for the developer
+(the skill `obratna-vrazka-otcheti`).

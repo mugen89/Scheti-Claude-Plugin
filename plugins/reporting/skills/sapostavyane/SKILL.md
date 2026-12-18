@@ -38,9 +38,10 @@ change where it goes (`references/outputs.md` §2):
    needed: the ОПР and the rebuilt ведомост come from it.
 2. **Build**:
    ```
-   python "<skill-dir>/scripts/report.py" "<ведомост>.XLS" "<хронология>.XLS" ["<главна книга>.XLS"] --client "<work>/scheti-clients/<ЕИК>/reporting.json" --out "<work>/<папка>" --only mapping
+   python "<skill-dir>/scripts/report.py" "<ведомост>.XLS" "<хронология>.XLS" ["<главна книга>.XLS"] --clients "<work>/scheti-clients" --eik <ЕИК> --out "<work>/<папка>" --only mapping
    ```
-   Leave out `--client` while the client has no file yet.
+   The ЕИК is the client's (`workflow.md` §1); a client without its own rules
+   yet gets the typical ones. Every run is recorded in the client's history.
 3. **Show** (`workflow.md` §3), then tell how to use the workbook, in a few
    lines:
    - change a line in a yellow „Ред“ cell from its drop-down; a changed cell
@@ -51,7 +52,7 @@ change where it goes (`references/outputs.md` §2):
      is).
 4. **Read it back**:
    ```
-   python "<skill-dir>/scripts/report.py" <the same exports> --client "<work>/scheti-clients/<ЕИК>/reporting.json" --read-back "<the saved workbook>.xlsx"
+   python "<skill-dir>/scripts/report.py" <the same exports> --clients "<work>/scheti-clients" --eik <ЕИК> --read-back "<the saved workbook>.xlsx"
    ```
    It lists the changes, each against the plugin's line: tell them in plain
    words and ask to confirm. A line starting with „!“ cannot be taken as it is:
@@ -63,18 +64,22 @@ change where it goes (`references/outputs.md` §2):
      account against all of them: a rule without a counter-account.
 5. **Save** once confirmed: the same command with `--save` writes the rules into
    the client's file (created on the first save, with its folder). Build again:
-   the new workbook has nothing left to change.
+   the new workbook has nothing left to change. The read-back and the saved
+   rules are recorded in the client's history; record each answer the
+   accountant gave to a „!“ or „?“ line as a decision (`workflow.md` §6).
 6. **Hand over**, in Bulgarian and briefly: what became the client's rules; that
    the next report follows them; where the new workbook is, and that it holds
    the client's books (every entry of the period). Then one line
    offering the forms (`otcheti`) and the report down to the documents
-   (`razgavaem-otchet`) with the new rules.
+   (`razgavaem-otchet`) with the new rules, and one inviting feedback:
+   „Ако нещо в съпоставянето не е както трябва — кажете ми какво и защо;
+   записвам го за разработчика.“
 
 ## References
 
 | file | read it for |
 |---|---|
-| `references/workflow.md` | the common part: exports, the script, the questions, the client's file, the rules |
+| `references/workflow.md` | the common part: exports, the script, the questions, the client's file and history, recording feedback and decisions, the rules |
 | `references/outputs.md` | the workbook's sheets (§2), the client's file (§4), reading it back (§5) |
 | `references/account-mapping.md` | how an account reaches a line; the typical rules and the client's; when no rule fits |
 | `references/balance-sheet.md` | the баланс's lines and codes |

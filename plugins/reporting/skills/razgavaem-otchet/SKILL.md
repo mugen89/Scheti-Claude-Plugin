@@ -36,9 +36,10 @@ be bookmarked or sent to a colleague who has the same file.
    the accounts and partners — not to the entries and documents.
 2. **Build**:
    ```
-   python "<skill-dir>/scripts/report.py" "<ведомост>.XLS" "<хронология>.XLS" ["<главна книга>.XLS"] --client "<work>/scheti-clients/<ЕИК>/reporting.json" --out "<work>/<папка>" --only explorer
+   python "<skill-dir>/scripts/report.py" "<ведомост>.XLS" "<хронология>.XLS" ["<главна книга>.XLS"] --clients "<work>/scheti-clients" --eik <ЕИК> --out "<work>/<папка>" --only explorer
    ```
-   Leave out `--client` while the client has no file yet.
+   The ЕИК is the client's (`workflow.md` §1); a client without its own rules
+   yet gets the typical ones. Every run is recorded in the client's history.
 3. **Show** (`workflow.md` §3), then how to use the page, in a few lines:
    - open the file with a double click: it opens in the browser and needs no
      internet; nothing leaves the computer;
@@ -48,7 +49,8 @@ be bookmarked or sent to a colleague who has the same file.
 4. **Questions about a line**: the answer is on the page. Say where it is (for
    example „Баланс → А-В-II-1 → 411 → Клиент А“) and what the page shows there;
    do not retype its figures. A line that looks wrong is answered by a rule or
-   an export (`workflow.md` §5–6), never by a typed number.
+   an export (`workflow.md` §5, §7), never by a typed number — and recorded
+   (`workflow.md` §6): „Записах го като R-0007“.
 5. **The answers** to the „?“ questions go into the client's file
    (`workflow.md` §5); build again.
 6. **Hand over**, in Bulgarian and briefly:
@@ -58,13 +60,15 @@ be bookmarked or sent to a colleague who has the same file.
      upload or publish it;
    - what is left for the accountant to confirm;
    - then one line offering the other two: the forms to file (`otcheti`) and
-     the workbook where the mapping is checked (`sapostavyane`).
+     the workbook where the mapping is checked (`sapostavyane`);
+   - and one inviting feedback: „Ако нещо в отчета не е както трябва — кажете
+     ми какво и защо; записвам го за разработчика.“
 
 ## References
 
 | file | read it for |
 |---|---|
-| `references/workflow.md` | the common part: exports, the script, the questions, the client's file, the rules |
+| `references/workflow.md` | the common part: exports, the script, the questions, the client's file and history, recording feedback and decisions, the rules |
 | `references/outputs.md` | the three outputs (§3 is this page), the client's file |
 | `references/balance-sheet.md` | the баланс: the forms, the codes, from the ведомост to the lines |
 | `references/income-statement.md` | the ОПР: the lines and their sources, the result |
