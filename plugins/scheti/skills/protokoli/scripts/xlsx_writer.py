@@ -6,7 +6,12 @@ be written where only Python's standard library exists, so this module writes
 the Office Open XML package itself. It knows what those files need and nothing
 more: text, numbers, dates, a link (a HYPERLINK formula with its text), simple
 formulas with a cached value, a few cell styles, column widths, frozen panes,
-an autofilter and merged cells.
+an autofilter and merged cells. For the reports' workbooks also: a drop-down
+list from a range of another sheet (choice_from), defined names, rows grouped
+under a line (outline, with Excel's „+“), a highlight by a formula
+(conditional formatting), a box border, an indent and the print setup. Each
+of these is off unless used: a workbook that does not use them is written as
+before, byte for byte.
 
     wb = Workbook()
     ws = wb.add_sheet("Документи")
@@ -138,6 +143,13 @@ class Sheet:
         self.merges = []
         self.tab_color = None
         self.choices = []          # (first_row, col, last_row, [options]): a drop-down list in those cells
+        self.lists = []            # (first_row, col, last_row, source): a drop-down list from a range or name
+        self.outline = {}          # row → level 1..7: the row is grouped under the row above its group
+        self.hidden_rows = set()   # rows hidden (a collapsed group)
+        self.collapsed = set()     # rows whose group below them is collapsed (their „+“)
+        self.highlights = []       # (range, formula, style index of wb.highlight_style): conditional formatting
+        self.landscape = False     # print across
+        self.fit_width = False     # print one page wide
         self._next = 1
 
     # -- writing -----------------------------------------------------------
@@ -154,6 +166,26 @@ class Sheet:
         if not options or any("," in o or '"' in o for o in options) or len(text) > 255:
             raise ValueError(f"options for a drop-down list: no commas or quotes, 255 characters in all: {options}")
         self.choices.append((first_row, col, last_row, options))
+
+    def choice_from(self, first_row, col, last_row, source):
+        """A drop-down list whose options are a range or a defined name, e.g. "Списъци!$A$2:$A$90" or
+        "Редове_Баланс" — for lists longer than choice() allows."""
+        self.lists.append((first_row, col, last_row, str(source).lstrip("=")))
+
+    def group(self, first_row, last_row, level=1, collapsed=False):
+        """Group rows first_row..last_row under the row above them (Excel's outline, „+“ / „−“).
+        collapsed: the rows start hidden."""
+        for r in range(first_row, last_row + 1):
+            self.outline[r] = max(self.outline.get(r, 0), min(int(level), 7))
+            if collapsed:
+                self.hidden_rows.add(r)
+        if collapsed:
+            self.collapsed.add(first_row - 1)
+
+    def highlight(self, cells, formula, style):
+        """Format cells (a range, e.g. "D5:D40") with a style of wb.highlight_style() where the formula is
+        true; the formula is written for the range's first cell, e.g. 'ABS(D5)>0.004'."""
+        self.highlights.append((cells, str(formula).lstrip("="), style))
 
     def append(self, values, style=None, styles=None, first_col=1):
         """Write a row below the last written one; returns its number. styles (a
@@ -233,8 +265,11 @@ class Sheet:
         last_row, last_col = self._last()
         out = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n',
                f'<worksheet xmlns="{MAIN_NS}" xmlns:r="{REL_NS}">']
-        if self.tab_color:
-            out.append(f'<sheetPr><tabColor rgb="FF{self.tab_color}"/></sheetPr>')
+        pr = (f'<tabColor rgb="FF{self.tab_color}"/>' if self.tab_color else "") \
+            + ('<outlinePr summaryBelow="0"/>' if self.outline else "") \
+            + ('<pageSetUpPr fitToPage="1"/>' if self.fit_width else "")
+        if pr:
+            out.append(f"<sheetPr>{pr}</sheetPr>")
         out.append(f'<dimension ref="A1:{ref(last_row, last_col)}"/>')
         view = '<sheetView workbookViewId="0"' + (' tabSelected="1"' if selected else "") + ">"
         if self.freeze:
@@ -246,7 +281,10 @@ class Sheet:
                          + f' topLeftCell="{self.freeze}" activePane="{pane}" state="frozen"/>'
                          + f'<selection pane="{pane}" activeCell="{self.freeze}" sqref="{self.freeze}"/>')
         out.append(f"<sheetViews>{view}</sheetView></sheetViews>")
-        out.append('<sheetFormatPr defaultRowHeight="15"/>')
+        if self.outline:
+            out.append(f'<sheetFormatPr defaultRowHeight="15" outlineLevelRow="{max(self.outline.values())}"/>')
+        else:
+            out.append('<sheetFormatPr defaultRowHeight="15"/>')
         if self.widths:
             out.append("<cols>")
             for c in sorted(self.widths):
@@ -256,7 +294,10 @@ class Sheet:
         for r in sorted(self.cells):
             row = self.cells[r]
             h = self.heights.get(r)
-            out.append(f'<row r="{r}"' + (f' ht="{h}" customHeight="1"' if h else "") + ">")
+            extra = ((' hidden="1"' if r in self.hidden_rows else "")
+                     + (f' outlineLevel="{self.outline[r]}"' if self.outline.get(r) else "")
+                     + (' collapsed="1"' if r in self.collapsed else ""))
+            out.append(f'<row r="{r}"' + (f' ht="{h}" customHeight="1"' if h else "") + extra + ">")
             for c in sorted(row):
                 v, st = row[c]
                 out.append(self._cell_xml(r, c, v, st))
@@ -269,15 +310,25 @@ class Sheet:
             out.append(f'<mergeCells count="{len(self.merges)}">')
             out.extend(f'<mergeCell ref="{m}"/>' for m in self.merges)
             out.append("</mergeCells>")
-        if self.choices:
-            out.append(f'<dataValidations count="{len(self.choices)}">')
+        for priority, (cells, formula, dxf) in enumerate(self.highlights, start=1):
+            out.append(f'<conditionalFormatting sqref="{cells}"><cfRule type="expression" dxfId="{dxf}" '
+                       f'priority="{priority}"><formula>{_text(formula)}</formula></cfRule></conditionalFormatting>')
+        if self.choices or self.lists:
+            out.append(f'<dataValidations count="{len(self.choices) + len(self.lists)}">')
             for r1, c, r2, options in self.choices:
                 out.append(f'<dataValidation type="list" allowBlank="1" showErrorMessage="1" '
                            f'errorTitle="{_text("Отговор")}" error="{_text("Изберете от списъка: " + ", ".join(options))}" '
                            f'sqref="{ref(r1, c)}:{ref(r2, c)}"><formula1>{_text(chr(34) + ",".join(options) + chr(34))}'
                            f'</formula1></dataValidation>')
+            for r1, c, r2, source in self.lists:
+                out.append(f'<dataValidation type="list" allowBlank="1" showErrorMessage="1" '
+                           f'errorTitle="{_text("Избор")}" error="{_text("Изберете от списъка")}" '
+                           f'sqref="{ref(r1, c)}:{ref(r2, c)}"><formula1>{_text(source)}</formula1></dataValidation>')
             out.append("</dataValidations>")
         out.append('<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>')
+        if self.landscape or self.fit_width:
+            out.append('<pageSetup paperSize="9"' + (' orientation="landscape"' if self.landscape else "")
+                       + (' fitToWidth="1" fitToHeight="0"' if self.fit_width else "") + "/>")
         out.append("</worksheet>")
         return "".join(out)
 
@@ -312,6 +363,8 @@ class Workbook:
         self._xfs = [None]          # index 0: the default style
         self._style_ids = {}
         self._fonts, self._fills, self._borders, self._formats = [], [], [], []
+        self._dxfs = []             # highlight styles (conditional formatting)
+        self._defined = []          # (name, reference): defined names
 
     def add_sheet(self, name):
         ws = Sheet(self, _safe_sheet_name(name, self._names))
@@ -319,12 +372,26 @@ class Workbook:
         return ws
 
     # -- styles ------------------------------------------------------------
+    def define(self, name, reference):
+        """A defined name for the whole workbook, e.g. define("Редове", "'Списъци'!$A$2:$A$90")."""
+        if not re.fullmatch(r"[^\W\d][\w.]*", name) or re.fullmatch(r"[A-Za-z]{1,3}\d+", name):
+            raise ValueError(f"not a name Excel accepts: {name!r}")
+        self._defined.append((name, str(reference).lstrip("=")))
+
+    def highlight_style(self, fill=None, color=None, bold=False):
+        """A style for Sheet.highlight (Excel's differential format)."""
+        key = ((fill or "").upper() or None, (color or "").upper() or None, bool(bold))
+        if key not in self._dxfs:
+            self._dxfs.append(key)
+        return self._dxfs.index(key)
+
     def style(self, bold=False, italic=False, color=None, size=None, underline=False, fill=None,
-              num_fmt=None, wrap=False, halign=None, valign=None, border_bottom=False):
+              num_fmt=None, wrap=False, halign=None, valign=None, border_bottom=False, box=False, indent=0):
         """The index of a cell style; the same arguments give the same index.
-        Colours are RRGGBB hex."""
+        Colours are RRGGBB hex. box: a thin border on every side; indent: levels of indent."""
         key = (bool(bold), bool(italic), (color or "").upper() or None, size, bool(underline),
-               (fill or "").upper() or None, num_fmt, bool(wrap), halign, valign, bool(border_bottom))
+               (fill or "").upper() or None, num_fmt, bool(wrap), halign, valign, bool(border_bottom),
+               bool(box), int(indent or 0))
         if key in self._style_ids:
             return self._style_ids[key]
         font = (key[0], key[1], key[2], key[3], key[4])
@@ -364,28 +431,40 @@ class Workbook:
         for f in fills:
             out.append(f'<fill><patternFill patternType="solid"><fgColor rgb="FF{f}"/><bgColor indexed="64"/></patternFill></fill>')
         out.append("</fills>")
-        out.append('<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
+        boxed = any(key[11] for key in self._xfs[1:])
+        out.append(f'<borders count="{3 if boxed else 2}"><border><left/><right/><top/><bottom/><diagonal/></border>'
                    '<border><left/><right/><top/><bottom style="thin"><color rgb="FF808080"/></bottom><diagonal/></border>'
-                   "</borders>")
+                   + ('<border><left style="thin"><color rgb="FFA6A6A6"/></left><right style="thin"><color rgb="FFA6A6A6"/>'
+                      '</right><top style="thin"><color rgb="FFA6A6A6"/></top><bottom style="thin"><color rgb="FFA6A6A6"/>'
+                      '</bottom><diagonal/></border>' if boxed else "")
+                   + "</borders>")
         out.append('<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>')
         out.append(f'<cellXfs count="{len(self._xfs)}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>')
         for key in self._xfs[1:]:
-            bold, italic, color, size, underline, fill, num_fmt, wrap, halign, valign, border = key
+            bold, italic, color, size, underline, fill, num_fmt, wrap, halign, valign, border, box, indent = key
+            border_id = 2 if box else (1 if border else 0)
             font_id = fonts.index((bold, italic, color, size, underline))
             fill_id = 2 + fills.index(fill) if fill else 0
             fmt_id = _BUILTIN_FORMATS.get(num_fmt, 164 + self._formats.index(num_fmt) if num_fmt in self._formats else 0) \
                 if num_fmt else 0
-            attrs = (f'numFmtId="{fmt_id}" fontId="{font_id}" fillId="{fill_id}" borderId="{1 if border else 0}" xfId="0"'
+            attrs = (f'numFmtId="{fmt_id}" fontId="{font_id}" fillId="{fill_id}" borderId="{border_id}" xfId="0"'
                      + (' applyNumberFormat="1"' if fmt_id else "") + (' applyFont="1"' if font_id else "")
-                     + (' applyFill="1"' if fill_id else "") + (' applyBorder="1"' if border else ""))
+                     + (' applyFill="1"' if fill_id else "") + (' applyBorder="1"' if border_id else ""))
             align = ((f' horizontal="{halign}"' if halign else "") + (f' vertical="{valign}"' if valign else "")
-                     + (' wrapText="1"' if wrap else ""))
+                     + (' wrapText="1"' if wrap else "") + (f' indent="{indent}"' if indent else ""))
             if align:
                 out.append(f'<xf {attrs} applyAlignment="1"><alignment{align}/></xf>')
             else:
                 out.append(f"<xf {attrs}/>")
         out.append("</cellXfs>")
         out.append('<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>')
+        if self._dxfs:
+            out.append(f'<dxfs count="{len(self._dxfs)}">')
+            for fill, color, bold in self._dxfs:
+                font = ("<b/>" if bold else "") + (f'<color rgb="FF{color}"/>' if color else "")
+                out.append("<dxf>" + (f"<font>{font}</font>" if font else "")
+                           + (f'<fill><patternFill><bgColor rgb="FF{fill}"/></patternFill></fill>' if fill else "") + "</dxf>")
+            out.append("</dxfs>")
         out.append("</styleSheet>")
         return "".join(out)
 
@@ -398,10 +477,12 @@ class Workbook:
             out.append(f'<sheet name="{escape(ws.name, {chr(34): "&quot;"})}" sheetId="{i}" r:id="rId{i}"/>')
         out.append("</sheets>")
         names = [(i, ws.filter_range()) for i, ws in enumerate(self.sheets) if ws.filter]
-        if names:
+        if names or self._defined:
             out.append("<definedNames>")
             for i, rng in names:
                 out.append(f'<definedName name="_xlnm._FilterDatabase" localSheetId="{i}" hidden="1">{escape(rng)}</definedName>')
+            for name, reference in self._defined:
+                out.append(f'<definedName name="{escape(name)}">{escape(reference)}</definedName>')
             out.append("</definedNames>")
         out.append('<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>')
         return "".join(out)

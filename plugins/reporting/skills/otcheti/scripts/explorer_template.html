@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --line: #e7e7e7; --axis: #c2c2c2;
+  --ring: rgba(11, 11, 11, .10); --s1: #257de0; --neg: #ec4647; --wash: rgba(37, 125, 224, .10);
+  --hover: rgba(37, 125, 224, .07); --good-ink: #006c10; --bad: #dc3c3d; --link: #1b64be; --chip: #efefef;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --line: #303030; --axis: #474747;
+    --ring: rgba(255, 255, 255, .10); --s1: #338ced; --neg: #eb6263; --wash: rgba(51, 140, 237, .14);
+    --hover: rgba(51, 140, 237, .10); --good-ink: #53c556; --bad: #eb6263; --link: #6aabf1; --chip: #383838;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button { font: inherit; }
+header.top { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center;
+  padding: 10px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.firm { font-weight: 600; font-size: 16px; }
+.sub { color: var(--ink-2); font-size: 12.5px; }
+.tabs { display: flex; gap: 2px; flex-wrap: wrap; }
+.tabs a { padding: 6px 12px; border-radius: 6px; color: var(--ink-2); text-decoration: none; font-weight: 500; }
+.tabs a:hover { background: var(--hover); color: var(--ink); }
+.tabs a[aria-current="page"] { background: var(--wash); color: var(--ink); }
+.tabs .badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--bad);
+  color: #fff; font-size: 11px; text-align: center; }
+.tools { margin-left: auto; display: flex; gap: 8px; align-items: center; color: var(--ink-2); font-size: 12.5px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; background: transparent; color: var(--ink-2); padding: 5px 10px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--wash); color: var(--ink); font-weight: 600; }
+.btn { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+.btn:hover { background: var(--hover); }
+.crumbs { padding: 10px 20px 0; font-size: 13px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.crumbs a { color: var(--link); text-decoration: none; }
+.crumbs a:hover { text-decoration: underline; }
+.crumbs .sep { color: var(--axis); }
+main { padding: 6px 20px 40px; max-width: 1320px; }
+h1 { font-size: 20px; margin: 8px 0 2px; font-weight: 600; }
+h1 .code { color: var(--ink-2); font-weight: 500; margin-right: 8px; font-variant-numeric: tabular-nums; }
+h2 { font-size: 15px; margin: 24px 0 8px; font-weight: 600; }
+.lead { color: var(--ink-2); margin: 2px 0 12px; max-width: 920px; }
+.card { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 14px 16px; margin: 12px 0; }
+.kpis { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
+.kpi { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 10px 14px; min-width: 190px; }
+.kpi .l { color: var(--ink-2); font-size: 12.5px; }
+.kpi .v { font-size: 20px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
+.kpi .n { color: var(--ink-2); font-size: 12px; margin-top: 2px; }
+.wrap { overflow-x: auto; border: 1px solid var(--ring); border-radius: 10px; background: var(--surface); }
+table.t { width: 100%; border-collapse: collapse; }
+.t th, .t td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.t th { background: var(--surface); font-weight: 600; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+.t td.num, .t th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.t tr:last-child td { border-bottom: 0; }
+.t tr.go { cursor: pointer; }
+.t tr.go:hover td { background: var(--hover); }
+.t tr.b td { font-weight: 600; }
+.t tr.sec td { font-weight: 600; background: var(--page); letter-spacing: .02em; }
+.t tr.tot td { font-weight: 600; border-top: 2px solid var(--axis); }
+.t td.code { white-space: nowrap; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.stmt a { color: inherit; }
+.stmt tr.go:hover a { color: var(--link); }
+.t .zero { color: var(--ink-2); }
+.muted { color: var(--ink-2); }
+.small { font-size: 12.5px; }
+.ok { color: var(--good-ink); font-weight: 600; }
+.no { color: var(--bad); font-weight: 600; }
+.q { color: var(--ink-2); font-weight: 600; }
+.barcell { width: 130px; }
+.bar { height: 8px; border-radius: 4px; background: var(--s1); min-width: 2px; margin-top: 6px; }
+.bar.neg { background: var(--neg); }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 10px; background: var(--chip); font-size: 12px; white-space: nowrap; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart .ax { stroke: var(--axis); stroke-width: 1; }
+.chart .gl { stroke: var(--line); stroke-width: 1; }
+.chart text { fill: var(--ink-2); font-size: 11px; font-family: inherit; }
+.chart text.lbl { fill: var(--ink); font-weight: 600; }
+.chart .ln { fill: none; stroke: var(--s1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .pt { fill: var(--s1); stroke: var(--surface); stroke-width: 2; }
+.chart .col { fill: var(--s1); }
+.chart .col.neg { fill: var(--neg); }
+.chart .hair { stroke: var(--axis); stroke-width: 1; }
+#tip { position: fixed; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--ring);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .14); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; z-index: 20; white-space: nowrap; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.filters input[type=search], .filters select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--surface); color: var(--ink); }
+.filters input[type=search] { min-width: 260px; }
+.filters label { color: var(--ink-2); display: inline-flex; gap: 6px; align-items: center; }
+.more { margin: 10px 0; display: flex; gap: 10px; align-items: center; color: var(--ink-2); }
+.toggle { border: 0; background: none; color: var(--ink-2); cursor: pointer; width: 20px; padding: 0; }
+dl.info { display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px; margin: 0; }
+dl.info dt { color: var(--ink-2); }
+dl.info dd { margin: 0; }
+.split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+.note { border-left: 3px solid var(--axis); padding: 2px 10px; color: var(--ink-2); margin: 10px 0; }
+footer { color: var(--ink-2); font-size: 12px; padding: 0 20px 30px; max-width: 1320px; }
+@media print {
+  :root { color-scheme: light; --page: #fff; --surface: #fff; --ink: #000; --ink-2: #444; --line: #ccc; --hover: transparent; --wash: #eee; --ring: #ccc; }
+  header.top { position: static; }
+  header.top .tabs, header.top .tools, .filters, .more, #tip { display: none !important; }
+  main { max-width: none; }
+  .wrap { overflow: visible; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div><div class="firm" id="firm"></div><div class="sub" id="sub"></div></div>
+  <nav class="tabs" id="tabs" aria-label="Раздели"></nav>
+  <div class="tools"><span>Отчетите в</span><div class="seg" id="units" role="group" aria-label="Единици"></div>
+    <button class="btn" id="print" type="button">Печат</button></div>
+</header>
+<nav class="crumbs" id="crumbs" aria-label="Път"></nav>
+<main id="view"></main>
+<footer id="foot"></footer>
+<div id="tip" hidden></div>
+<script type="application/json" id="data">__DATA__</script>
+<script id="app">
+(function () {
+"use strict";
+
+// ============================================================================ the data, without the page
+// (pure functions: the tests run them in node over the same data)
+var NB = "\u00a0", MINUS = "\u2212";
+var MONTHS = ["яну", "фев", "мар", "апр", "май", "юни", "юли", "авг", "сеп", "окт", "ное", "дек"];
+var HOW = ["двете страни", "само Дт", "само Кт"];
+
+function group3(s) { return s.replace(/\B(?=(\d{3})+(?!\d))/g, NB); }
+function money(c) {
+  if (c === null || c === undefined || c === "") return "";
+  var a = Math.abs(c);
+  return (c < 0 ? MINUS : "") + group3(String(Math.floor(a / 100))) + "," + String(a % 100).padStart(2, "0");
+}
+function kilo(n) {
+  if (n === null || n === undefined) return "";
+  return (n < 0 ? MINUS : "") + group3(String(Math.abs(n)));
+}
+function bgDate(iso) {
+  if (!iso) return "";
+  var p = iso.split("-");
+  return p[2] + "." + p[1] + "." + p[0];
+}
+function oneDecimal(x) {
+  var r = Math.round(x * 10) / 10;
+  return String(r).replace(".", ",");
+}
+function compact(eur) {
+  var a = Math.abs(eur), s = eur < 0 ? MINUS : "";
+  if (a >= 1e6) return s + oneDecimal(a / 1e6) + " млн";
+  if (a >= 1e4) return s + oneDecimal(a / 1e3) + " хил.";
+  if (a < 10 && a !== Math.round(a)) return s + oneDecimal(a);
+  return s + group3(String(Math.round(a)));
+}
+function push(map, key, v) { (map[key] || (map[key] = [])).push(v); }
+function sum(list, f) { var s = 0; for (var i = 0; i < list.length; i++) s += f ? f(list[i]) : list[i]; return s; }
+function sideWord(c) { return c > 0 ? "Дт" : c < 0 ? "Кт" : ""; }
+
+function prepare(D) {
+  var P = { D: D, s: D.s, sheet: {}, sheetOrder: [], stmt: {}, stmtOrder: [] };
+  D.sheet.forEach(function (r) { P.sheet[r[0]] = { code: r[0], parent: r[1], kind: r[2], text: r[3], kids: [] }; P.sheetOrder.push(r[0]); });
+  P.sheetOrder.forEach(function (c) { var r = P.sheet[c]; if (r.parent && P.sheet[r.parent]) P.sheet[r.parent].kids.push(c); });
+  D.stmt.forEach(function (r) { P.stmt[r[0]] = { code: r[0], parent: r[1], kind: r[2], text: r[3], formula: r[4], kids: [] }; P.stmtOrder.push(r[0]); });
+  P.stmtOrder.forEach(function (c) { var r = P.stmt[c]; if (r.parent && P.stmt[r.parent]) P.stmt[r.parent].kids.push(c); });
+  P.itemsByLine = { cur: {}, pri: {} };
+  P.itemsByAccount = {};
+  D.items.forEach(function (it, i) {
+    if (it[4] && it[6] !== null) push(P.itemsByLine.cur, it[4], i);
+    if (it[5] && it[7] !== null) push(P.itemsByLine.pri, it[5], i);
+    if (it[1]) push(P.itemsByAccount, it[1], i);
+  });
+  P.linesByAccount = {};
+  P.linesByKey = {};
+  P.byDoc = {};
+  D.E.forEach(function (e, j) {
+    e[12].forEach(function (l, li) {
+      push(P.linesByAccount, l[1], [j, li]);
+      if (l[5]) push(P.linesByKey, D.s[l[5]], [j, li]);
+    });
+    push(P.byDoc, D.s[e[3]] + "\u0001" + e[1], j);
+  });
+  P.pairsByEntry = {};
+  D.pairs.forEach(function (p, i) { if (p[0] >= 0) push(P.pairsByEntry, p[0], i); });
+  P.flowsByLine = {};
+  P.flowsByAccount = {};
+  P.flowOfPair = {};
+  P.flowById = {};
+  D.flows.forEach(function (f, i) {
+    if (f[4]) push(P.flowsByLine, f[4], i);
+    push(P.flowsByAccount, f[0], i);
+    f[10].forEach(function (pi) { push(P.flowOfPair, pi, i); });
+    P.flowById[flowId(f)] = i;
+  });
+  P.analytic = {};
+  Object.keys(D.acc).forEach(function (code) {
+    D.acc[code].a.forEach(function (a) { P.analytic[a[0]] = { account: code, key: a[0], name: a[1], o: a[2], d: a[3], k: a[4], c: a[5] }; });
+  });
+  P.hasJournal = D.E.length > 0;
+  return P;
+}
+function flowId(f) { return f[0] + "~" + f[1] + "~" + f[2]; }
+
+// what an item puts on its line: its balance (Дт − Кт) on an asset line, the opposite on a liability line
+function inLine(it, which) {
+  var v = which === "cur" ? it[6] : it[7], line = which === "cur" ? it[4] : it[5];
+  if (v === null || !line || line === "—") return null;
+  return line.charAt(0) === "А" ? v : -v;
+}
+
+// a баланс line: its sub-lines and the items placed on it directly; their sum is the line
+function balanceLine(P, code, which) {
+  var vals = P.D.bal[which] || {};
+  var kids = (P.sheet[code] ? P.sheet[code].kids : []).map(function (k) { return { code: k, value: vals[k] || 0 }; });
+  var items = (P.itemsByLine[which][code] || []).map(function (i) { return { i: i, amount: inLine(P.D.items[i], which) }; });
+  return { value: vals[code] || 0, kids: kids, items: items,
+           sum: sum(kids, function (k) { return k.value; }) + sum(items, function (x) { return x.amount; }) };
+}
+
+// an ОПР line: its parts and the flows (account, side, counter-account) placed on it
+function oprLine(P, code) {
+  var vals = P.D.opr.cur || {};
+  var r = P.stmt[code];
+  var kids = (r ? r.kids : []).filter(function (k) { return P.stmt[k].kind !== "total" && P.stmt[k].kind !== "result"; })
+    .map(function (k) { return { code: k, value: vals[k] || 0 }; });
+  var flows = (P.flowsByLine[code] || []).map(function (i) { return { i: i, amount: P.D.flows[i][7] }; });
+  return { value: vals[code] || 0, kids: kids, flows: flows,
+           sum: sum(kids, function (k) { return k.value; }) + sum(flows, function (f) { return f.amount; }) };
+}
+
+function monthCount(P) { return P.D.meta.periods.length; }
+
+// an account month by month: the ведомост's turnover and closing balance, and the same from the хронология
+function accountMonths(P, code) {
+  var a = P.D.acc[code], n = monthCount(P);
+  var rd = new Array(n).fill(0), rk = new Array(n).fill(0);
+  (P.linesByAccount[code] || []).forEach(function (ref) {
+    var e = P.D.E[ref[0]], l = e[12][ref[1]];
+    if (e[11] < 0) return;
+    if (l[0] === 0) rd[e[11]] += l[4]; else rk[e[11]] += l[4];
+  });
+  var run = a.o, out = [];
+  for (var m = 0; m < n; m++) {
+    run += rd[m] - rk[m];
+    var x = a.m[m] || [0, 0, run];
+    out.push({ m: m, d: x[0], k: x[1], c: x[2], rd: rd[m], rk: rk[m], rc: run,
+               ok: run === x[2] && rd[m] === x[0] && rk[m] === x[1] });
+  }
+  return out;
+}
+
+// an analytic: its opening balance plus its lines in the хронология, against the ведомост's closing balance
+function analyticMonths(P, key) {
+  var a = P.analytic[key], n = monthCount(P);
+  var rd = new Array(n).fill(0), rk = new Array(n).fill(0);
+  (P.linesByKey[key] || []).forEach(function (ref) {
+    var e = P.D.E[ref[0]], l = e[12][ref[1]];
+    if (e[11] < 0) return;
+    if (l[0] === 0) rd[e[11]] += l[4]; else rk[e[11]] += l[4];
+  });
+  var run = a.o, out = [];
+  for (var m = 0; m < n; m++) { run += rd[m] - rk[m]; out.push({ m: m, rd: rd[m], rk: rk[m], rc: run }); }
+  return { months: out, closing: run, ok: run === a.c };
+}
+
+// the months of an ОПР line: what each month's entries added (through the line's flows and its parts' flows)
+function oprMonths(P, code) {
+  var n = monthCount(P), out = new Array(n).fill(0);
+  (function walk(c) {
+    (P.flowsByLine[c] || []).forEach(function (i) {
+      var f = P.D.flows[i];
+      var factor = f[6] ? f[7] / f[6] : 0;
+      f[10].forEach(function (pi) {
+        var p = P.D.pairs[pi];
+        if (p[0] < 0) return;
+        var m = P.D.E[p[0]][11];
+        if (m >= 0) out[m] += Math.round(p[3] * factor);
+      });
+    });
+    var r = P.stmt[c];
+    if (r) r.kids.forEach(function (k) { if (P.stmt[k].kind !== "total" && P.stmt[k].kind !== "result") walk(k); });
+  })(code);
+  return out;
+}
+
+function counterAccounts(P, e, side) {
+  var seen = [];
+  e[12].forEach(function (l) { if (l[0] !== side && seen.indexOf(l[1]) < 0) seen.push(l[1]); });
+  return seen;
+}
+
+function amountQuery(q) {
+  var t = q.replace(/[\s\u00a0]/g, "").replace(",", ".");
+  return /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(parseFloat(t) * 100) : null;
+}
+
+// the entries a text finds: number, document, partner, operation, comment, an account (and its sub-accounts),
+// an analytic, an amount (1234,56)
+function search(P, q, limit) {
+  var D = P.D, out = [], text = q.trim().toLowerCase();
+  if (!text) return out;
+  var cents = amountQuery(text), account = /^\d{3,6}$/.test(text);
+  for (var j = 0; j < D.E.length && out.length < limit; j++) {
+    var e = D.E[j];
+    var hay = [e[5], D.s[e[4]], D.s[e[8]], D.s[e[9]], D.s[e[10]], D.s[e[3]], bgDate(e[6])].join("\u0001").toLowerCase();
+    var hit = hay.indexOf(text) >= 0 || e[12].some(function (l) {
+      return (account && l[1].indexOf(text) === 0) || D.s[l[2]].toLowerCase().indexOf(text) >= 0 || (cents !== null && l[4] === cents);
+    });
+    if (hit) out.push(j);
+  }
+  return out;
+}
+
+// the file checks itself: every line of the баланс and the ОПР is the sum of what it opens to, every
+// correspondence the sum of its entries' amounts, every account and analytic its opening balance plus its
+// entries (month by month) — the lists name what is not
+function checkAll(P) {
+  var D = P.D, out = { balance: [], opr: [], flows: [], accounts: [], analytics: [], lines: 0 };
+  ["cur", "pri"].forEach(function (w) {
+    P.sheetOrder.forEach(function (c) { out.lines++; var l = balanceLine(P, c, w); if (l.sum !== l.value) out.balance.push(w + " " + c); });
+  });
+  if (D.opr.cur) P.stmtOrder.forEach(function (c) {
+    var k = P.stmt[c].kind;
+    if (k === "article" || k === "part" || k === "incl") { out.lines++; var l = oprLine(P, c); if (l.sum !== l.value) out.opr.push(c); }
+  });
+  D.flows.forEach(function (f) {
+    var s = sum(f[10], function (pi) { return D.pairs[pi][3]; });
+    if (s !== f[6]) out.flows.push(flowId(f));
+  });
+  if (P.hasJournal) {
+    Object.keys(D.acc).forEach(function (c) { if (!accountMonths(P, c).every(function (x) { return x.ok; })) out.accounts.push(c); });
+    Object.keys(P.analytic).forEach(function (k) { if (!analyticMonths(P, k).ok) out.analytics.push(k); });
+  }
+  return out;
+}
+
+function niceTicks(lo, hi, count) {
+  if (lo === hi) { hi = lo + (lo === 0 ? 1 : Math.abs(lo) * 0.1); }
+  var raw = (hi - lo) / Math.max(1, count), mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+  var step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag;
+  var a = Math.floor(lo / step + 1e-9) * step, b = Math.ceil(hi / step - 1e-9) * step, out = [];
+  for (var v = a; v <= b + step / 2; v += step) out.push(Math.round(v / step) * step);
+  return out;
+}
+
+var Lib = { money: money, kilo: kilo, bgDate: bgDate, compact: compact, prepare: prepare, inLine: inLine,
+            balanceLine: balanceLine, oprLine: oprLine, accountMonths: accountMonths, analyticMonths: analyticMonths,
+            oprMonths: oprMonths, search: search, checkAll: checkAll, niceTicks: niceTicks, flowId: flowId };
+if (typeof document === "undefined") {
+  if (typeof module !== "undefined") module.exports = Lib;
+  return;
+}
+
+// ============================================================================ the page
+var D = JSON.parse(document.getElementById("data").textContent);
+var P = prepare(D);
+var S = D.s;
+var CUR = D.meta.currency === "BGN" ? "лв." : "EUR";
+var units = remember("units") || "k";
+var PAGE = 100;
+
+function remember(key, value) {
+  try {
+    if (value === undefined) return window.localStorage.getItem("razgavaem." + key);
+    window.localStorage.setItem("razgavaem." + key, value);
+  } catch (e) { /* a file the browser keeps no storage for */ }
+  return null;
+}
+
+function h(tag, attrs) {
+  var el = document.createElement(tag);
+  setAttrs(el, attrs);
+  for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+  return el;
+}
+function sv(tag, attrs) {
+  var el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  setAttrs(el, attrs);
+  for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+  return el;
+}
+function setAttrs(el, attrs) {
+  if (!attrs) return;
+  Object.keys(attrs).forEach(function (k) {
+    var v = attrs[k];
+    if (v === null || v === undefined || v === false) return;
+    if (k === "class") el.setAttribute("class", v);
+    else if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  });
+}
+// add(el, kid, kid, …): nodes, texts and arrays of them; null, undefined and false add nothing
+function add(el) {
+  for (var i = 1; i < arguments.length; i++) addOne(el, arguments[i]);
+}
+function addOne(el, kid) {
+  if (kid === null || kid === undefined || kid === false) return;
+  if (Array.isArray(kid)) { kid.forEach(function (k) { addOne(el, k); }); return; }
+  el.appendChild(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+}
+
+// -- where we are: #root/type/id/type/id… (each step a level deeper)
+var ROOTS = ["bal", "opr", "ov", "docs", "checks"];
+function route() {
+  var raw = location.hash.replace(/^#/, "");
+  var parts = raw ? raw.split("/").map(function (x) { try { return decodeURIComponent(x); } catch (e) { return x; } }) : [];
+  var root = ROOTS.indexOf(parts[0]) >= 0 ? parts.shift() : "bal";
+  var segs = [];
+  for (var i = 0; i + 1 < parts.length; i += 2) segs.push([parts[i], parts[i + 1]]);
+  return { root: root, segs: segs };
+}
+function hashOf(root, segs) {
+  return "#" + [root].concat(segs.reduce(function (a, s) { return a.concat([s[0], encodeURIComponent(s[1])]); }, [])).join("/");
+}
+function deeper(type, id) {
+  var r = route(), segs = r.segs.slice();
+  for (var i = 0; i < segs.length; i++) if (segs[i][0] === type && segs[i][1] === String(id)) return hashOf(r.root, segs.slice(0, i + 1));
+  segs.push([type, String(id)]);
+  return hashOf(r.root, segs);
+}
+function link(type, id, text, cls) { return h("a", { href: deeper(type, id), class: cls }, text); }
+function goRow(type, id) { var href = deeper(type, id); return function (ev) { if (ev.target.closest("a, button, input, select")) return; location.hash = href; }; }
+
+function label(type, id) {
+  if (type === "bl") return id + " " + (P.sheet[id] ? short(P.sheet[id].text) : "");
+  if (type === "ol") return id + " " + (P.stmt[id] ? short(P.stmt[id].text) : "");
+  if (type === "acc") return id + (D.acc[id] ? " " + short(D.acc[id].n) : "");
+  if (type === "an") return P.analytic[id] ? short(P.analytic[id].name) : id;
+  if (type === "fl") { var p = id.split("~"); return p[0] + " " + p[1] + " / " + p[2]; }
+  if (type === "e") { var e = D.E[+id]; return e ? "статия " + e[2] + (e[5] ? ", № " + e[5] : "") : id; }
+  if (type === "q") return "„" + id + "“";
+  return id;
+}
+function short(t) { t = String(t || ""); return t.length > 42 ? t.slice(0, 40) + "…" : t; }
+var ROOT_NAME = { bal: "Баланс", opr: "ОПР", ov: "Оборотна ведомост", docs: "Документи", checks: "Контроли" };
+
+function render() {
+  var r = route();
+  document.querySelectorAll("#tabs a").forEach(function (a) {
+    if (a.dataset.root === r.root) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  var crumbs = document.getElementById("crumbs");
+  crumbs.replaceChildren();
+  add(crumbs, h("a", { href: hashOf(r.root, []) }, ROOT_NAME[r.root]));
+  r.segs.forEach(function (s, i) {
+    add(crumbs, h("span", { class: "sep" }, "›"));
+    add(crumbs, i === r.segs.length - 1 ? h("span", null, label(s[0], s[1])) : h("a", { href: hashOf(r.root, r.segs.slice(0, i + 1)) }, label(s[0], s[1])));
+  });
+  var view = document.getElementById("view"), node;
+  try {
+    var last = r.segs[r.segs.length - 1];
+    node = last ? VIEWS[last[0]](last[1]) : ROOT_VIEWS[r.root]();
+  } catch (err) {
+    node = h("div", { class: "card" }, h("h1", null, "Няма такава страница"), h("p", { class: "muted" }, String(err && err.message || err)));
+  }
+  view.replaceChildren(node);
+  hideTip();
+  window.scrollTo(0, 0);
+}
+
+// -- small pieces
+function td(text, cls) { return h("td", { class: cls }, text); }
+function num(c) { return h("td", { class: "num" + (c === 0 ? " zero" : "") }, money(c)); }
+function th(text, cls) { return h("th", { class: cls }, text); }
+function table(head, rows, cls) {
+  return h("div", { class: "wrap" + (cls ? " " + cls : "") },
+    h("table", { class: "t" }, head ? h("thead", null, h("tr", null, head)) : null, h("tbody", null, rows)));
+}
+function kpi(l, v, n) { return h("div", { class: "kpi" }, h("div", { class: "l" }, l), h("div", { class: "v" }, v), n ? h("div", { class: "n" }, n) : null); }
+function mark(ok, text) {
+  if (ok === null || ok === undefined) return h("span", { class: "q" }, "? " + (text || ""));
+  return h("span", { class: ok ? "ok" : "no" }, (ok ? "✓ " : "✗ ") + (text || ""));
+}
+function balanceWord(c) { return c === 0 ? "0,00" : money(Math.abs(c)) + " " + sideWord(c); }
+function monthName(m) {
+  var p = D.meta.periods[m];
+  if (!p) return "";
+  var d = p[2].split("-");
+  return MONTHS[+d[1] - 1] + " " + d[0];
+}
+function shareBar(amount, max) {
+  var w = max ? Math.max(2, Math.round(Math.abs(amount) / max * 100)) : 0;
+  return h("td", { class: "barcell" }, h("div", { class: "bar" + (amount < 0 ? " neg" : ""), style: "width:" + w + "%" }));
+}
+function moreButton(shown, total, onmore) {
+  if (shown >= total) return h("div", { class: "more" }, total ? total + " реда" : "");
+  return h("div", { class: "more" }, h("span", null, "Показани " + shown + " от " + total),
+           h("button", { class: "btn", type: "button", onclick: onmore }, "Покажи още " + Math.min(PAGE, total - shown)));
+}
+
+// -- tooltip
+var tip = document.getElementById("tip");
+function showTip(ev, lines) {
+  tip.replaceChildren();
+  lines.forEach(function (l, i) { add(tip, i ? h("div", { class: "muted" }, l) : h("div", { style: "font-weight:600" }, l)); });
+  tip.hidden = false;
+  var x = ev.clientX + 14, y = ev.clientY + 14, w = tip.offsetWidth, hh = tip.offsetHeight;
+  if (x + w > window.innerWidth - 8) x = ev.clientX - w - 14;
+  if (y + hh > window.innerHeight - 8) y = ev.clientY - hh - 14;
+  tip.style.left = x + "px";
+  tip.style.top = y + "px";
+}
+function hideTip() { tip.hidden = true; }
+
+// -- charts: one series each, the values also in the table beside them
+function lineChart(points, title) {
+  var W = 640, H = 210, L = 70, R = 70, T = 14, B = 26;
+  var vals = points.map(function (p) { return (p.shown === undefined ? p.value : p.shown) / 100; });
+  var ticks = niceTicks(Math.min(0, Math.min.apply(null, vals)), Math.max(0, Math.max.apply(null, vals)), 4);
+  var y0 = ticks[0], y1 = ticks[ticks.length - 1];
+  var x = function (i) { return L + (points.length < 2 ? (W - L - R) / 2 : i * (W - L - R) / (points.length - 1)); };
+  var y = function (v) { return T + (H - T - B) * (1 - (v - y0) / ((y1 - y0) || 1)); };
+  var g = sv("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": title });
+  ticks.forEach(function (t) {
+    add(g, sv("line", { class: t === 0 ? "ax" : "gl", x1: L, x2: W - R, y1: y(t), y2: y(t) }));
+    add(g, sv("text", { x: L - 8, y: y(t) + 4, "text-anchor": "end" }, compact(t)));
+  });
+  var step = Math.max(1, Math.ceil(points.length / 12));
+  points.forEach(function (p, i) { if (i % step === 0 || i === points.length - 1) add(g, sv("text", { x: x(i), y: H - 8, "text-anchor": "middle" }, p.label)); });
+  add(g, sv("path", { class: "ln", d: points.map(function (p, i) { return (i ? "L" : "M") + x(i).toFixed(1) + "," + y(vals[i]).toFixed(1); }).join("") }));
+  var last = points.length - 1;
+  add(g, sv("circle", { class: "pt", cx: x(last), cy: y(vals[last]), r: 4.5 }));
+  add(g, sv("text", { class: "lbl", x: x(last) + 8, y: y(vals[last]) + 4 }, compact(vals[last])));
+  var hair = sv("line", { class: "hair", y1: T, y2: H - B, x1: -10, x2: -10 });
+  var dot = sv("circle", { class: "pt", r: 4.5, cx: -10, cy: -10 });
+  add(g, [hair, dot]);
+  var hit = sv("rect", { x: L - 10, y: 0, width: W - L - R + 20, height: H, fill: "transparent" });
+  hit.addEventListener("mousemove", function (ev) {
+    var box = g.getBoundingClientRect(), px = (ev.clientX - box.left) * W / box.width;
+    var i = points.length < 2 ? 0 : Math.max(0, Math.min(last, Math.round((px - L) / ((W - L - R) / (points.length - 1)))));
+    hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i));
+    dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(vals[i]));
+    showTip(ev, [points[i].tip, balanceWord(points[i].value)]);
+  });
+  hit.addEventListener("mouseleave", function () { hair.setAttribute("x1", -10); hair.setAttribute("x2", -10); dot.setAttribute("cx", -10); hideTip(); });
+  add(g, hit);
+  return h("div", { class: "chart" }, g);
+}
+
+function columnChart(bars, title) {
+  var W = 640, H = 210, L = 70, R = 16, T = 14, B = 26;
+  var vals = bars.map(function (b) { return b.value / 100; });
+  var ticks = niceTicks(Math.min(0, Math.min.apply(null, vals)), Math.max(0, Math.max.apply(null, vals)), 4);
+  var y0 = ticks[0], y1 = ticks[ticks.length - 1];
+  var y = function (v) { return T + (H - T - B) * (1 - (v - y0) / ((y1 - y0) || 1)); };
+  var band = (W - L - R) / Math.max(1, bars.length), bw = Math.min(24, band * 0.6);
+  var g = sv("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": title });
+  ticks.forEach(function (t) {
+    add(g, sv("line", { class: t === 0 ? "ax" : "gl", x1: L, x2: W - R, y1: y(t), y2: y(t) }));
+    add(g, sv("text", { x: L - 8, y: y(t) + 4, "text-anchor": "end" }, compact(t)));
+  });
+  bars.forEach(function (b, i) {
+    var cx = L + band * (i + 0.5), x0 = cx - bw / 2, v = vals[i], base = y(0), top = y(v);
+    var hgt = Math.abs(base - top), r = Math.min(4, hgt, bw / 2), d;
+    if (v >= 0) d = "M" + x0 + "," + base + "V" + (top + r) + "Q" + x0 + "," + top + " " + (x0 + r) + "," + top + "H" + (x0 + bw - r) + "Q" + (x0 + bw) + "," + top + " " + (x0 + bw) + "," + (top + r) + "V" + base + "Z";
+    else d = "M" + x0 + "," + base + "V" + (top - r) + "Q" + x0 + "," + top + " " + (x0 + r) + "," + top + "H" + (x0 + bw - r) + "Q" + (x0 + bw) + "," + top + " " + (x0 + bw) + "," + (top - r) + "V" + base + "Z";
+    if (hgt > 0.5) add(g, sv("path", { class: "col" + (v < 0 ? " neg" : ""), d: d }));
+    add(g, sv("text", { x: cx, y: H - 8, "text-anchor": "middle" }, b.label));
+    var hit = sv("rect", { x: cx - band / 2, y: T, width: band, height: H - T - B, fill: "transparent" });
+    hit.addEventListener("mousemove", function (ev) { showTip(ev, [b.tip, money(b.value) + " " + CUR]); });
+    hit.addEventListener("mouseleave", hideTip);
+    add(g, hit);
+  });
+  return h("div", { class: "chart" }, g);
+}
+
+// ============================================================================ the views
+function unitsLabel() { return units === "k" ? "хил. " + CUR : CUR; }
+function lineValue(exact, k) { return units === "k" ? kilo(k === undefined ? 0 : k) : money(exact || 0); }
+
+function depth(rows, code) { var d = 0, r = rows[code]; while (r && r.parent) { d++; r = rows[r.parent]; } return d; }
+
+function sideTotal(side, k, k0) {
+  var tr = h("tr", { class: "tot go" }, td(side, "code"), h("td", null, link("bl", side, side === "А" ? "СУМА НА АКТИВА" : "СУМА НА ПАСИВА")),
+    h("td", { class: "num" }, lineValue(D.bal.cur[side], k[side])), h("td", { class: "num" }, lineValue(D.bal.pri[side], k0[side])));
+  tr.addEventListener("click", goRow("bl", side));
+  return tr;
+}
+
+function zeroToggle() {
+  return h("div", { class: "filters" }, h("label", null, h("input", { type: "checkbox", checked: remember("zero") === "1",
+    onchange: function (ev) { remember("zero", ev.target.checked ? "1" : "0"); render(); } }), "покажи и празните редове"));
+}
+
+function viewBalance() {
+  var showZero = remember("zero") === "1";
+  var k = D.bal.k, k0 = D.bal.k0;
+  var rows = [], side = "";
+  P.sheetOrder.forEach(function (code) {
+    var r = P.sheet[code];
+    if (side && code.charAt(0) !== side) rows.push(sideTotal(side, k, k0));
+    side = code.charAt(0);
+    if (r.kind === "side") {
+      rows.push(h("tr", { class: "sec" }, td(""), td(r.text), td(""), td("")));
+      return;
+    }
+    var c = D.bal.cur[code] || 0, p = D.bal.pri[code] || 0;
+    var has = c || p || (k[code] || 0) || (k0[code] || 0);
+    if (!has && !showZero) return;
+    var head = r.kind === "section" || r.kind === "group";
+    var tr = h("tr", { class: (head ? "b " : "") + (has ? "go" : "") },
+      td(code, "code"), h("td", { style: "padding-left:" + (8 + 14 * Math.max(0, depth(P.sheet, code) - 1)) + "px" }, has ? link("bl", code, r.text) : r.text),
+      h("td", { class: "num" }, lineValue(c, k[code])), h("td", { class: "num" }, lineValue(p, k0[code])));
+    if (has) tr.addEventListener("click", goRow("bl", code));
+    rows.push(tr);
+  });
+  if (side) rows.push(sideTotal(side, k, k0));
+  var notes = [];
+  [["към " + bgDate(D.meta.end), D.bal.cur, D.bal.diff], ["към " + bgDate(D.meta.prior_end), D.bal.pri, D.bal.diff0]].forEach(function (x) {
+    var d = (x[1]["А"] || 0) - (x[1]["П"] || 0);
+    if (d) notes.push(h("div", { class: "note" }, mark(false, "Актив ≠ пасив " + x[0] + ": разлика " + money(d) + " " + CUR +
+      (x[2] ? " — оборотната ведомост не е равна (Дт − Кт = " + money(x[2]) + ")" : "") + "; виж „Контроли“ и сумите извън баланса по-долу.")));
+  });
+  var kp = h("div", { class: "kpis" });
+  [[D.meta.end, D.bal.cur, k], [D.meta.prior_end, D.bal.pri, k0]].forEach(function (x) {
+    var ok = (x[1]["А"] || 0) === (x[1]["П"] || 0);
+    add(kp, kpi("Сума на актива към " + bgDate(x[0]), money(x[1]["А"] || 0) + " " + CUR,
+      h("span", null, kilo(x[2]["А"] || 0) + " хил. · ", mark(ok, ok ? "актив = пасив" : "актив ≠ пасив"))));
+  });
+  return h("div", null,
+    h("h1", null, "Баланс"),
+    h("p", { class: "lead" }, "Към " + bgDate(D.meta.end) + " и към " + bgDate(D.meta.prior_end) + " (сравнителни данни), в " + unitsLabel() +
+      ". Изберете ред, за да видите от какво е съставен: сметки, контрагенти, обороти по месеци и документи."),
+    kp, notes, zeroToggle(),
+    table([th("Код"), th("Ред"), th("Към " + bgDate(D.meta.end), "num"), th("Към " + bgDate(D.meta.prior_end), "num")], rows, "stmt"),
+    outsideBalance());
+}
+
+// the balances no line took: left out by a rule („—“) or without a rule
+function outsideBalance() {
+  var rows = [];
+  D.items.forEach(function (it, i) {
+    [["cur", D.meta.end, 4, 6, 8, 10], ["pri", D.meta.prior_end, 5, 7, 9, 11]].forEach(function (x) {
+      var line = it[x[2]], v = it[x[3]];
+      if (v === null || (line && line !== "—")) return;
+      var acc = it[1];
+      var what = it[0] === "analytic" ? (it[3] ? link("an", it[3], it[2]) : it[2]) : it[0] === "difference" ? "разлика във ведомостта" : "цялата сметка";
+      var tr = h("tr", { class: acc && D.acc[acc] ? "go" : "" }, td(bgDate(x[1])), h("td", null, line === "—" ? "не е в баланса" : mark(false, "без ред")),
+        h("td", { class: "code" }, acc && D.acc[acc] ? link("acc", acc, acc) : acc), h("td", null, what), h("td", { class: "num" }, balanceWord(v)),
+        td(it[x[4]], "muted small"), td(it[x[5]], "small"));
+      if (it[0] === "analytic" && it[3]) tr.addEventListener("click", goRow("an", it[3]));
+      else if (acc && D.acc[acc]) tr.addEventListener("click", goRow("acc", acc));
+      rows.push(tr);
+    });
+  });
+  if (!rows.length) return null;
+  return h("div", null, h("h2", null, "Извън баланса"),
+    h("p", { class: "lead" }, "Салда, които не са на ред: изключени с правило („—“, например сметки, които се приключват) или без правило. " +
+      "Сумите без ред правят актива различен от пасива: дайте им ред в „Съпоставяне баланс“."),
+    table([th("Към"), th(""), th("Сметка"), th("Какво"), th("Салдо", "num"), th("Правило"), th("Бележка")], rows));
+}
+
+function viewBalanceLine(code) {
+  var r = P.sheet[code];
+  if (!r) throw new Error("няма ред " + code);
+  var which = remember("bdate") === "pri" ? "pri" : "cur";
+  var out = h("div", null, h("h1", null, h("span", { class: "code" }, code), r.text));
+  var kp = h("div", { class: "kpis" });
+  [["cur", D.meta.end, D.bal.k, D.bal.fix, D.bal.due, D.bal.over1], ["pri", D.meta.prior_end, D.bal.k0, D.bal.fix0, D.bal.due0, D.bal.over10]].forEach(function (x) {
+    var v = D.bal[x[0]][code] || 0, kk = x[2][code] || 0, fix = x[3][code], due = x[4][code];
+    var notes = [kilo(kk) + " хил. " + CUR + (fix ? " (закръгляне " + (fix > 0 ? "+" : MINUS) + Math.abs(fix) + ")" : "")];
+    if (due) notes.push("до 1 година " + kilo(due[0]) + ", над 1 година " + kilo(due[1]) + " хил.");
+    if (x[5][code]) notes.push("над 1 година (от файла на клиента): " + money(x[5][code]));
+    add(kp, kpi("Към " + bgDate(x[1]), money(v) + " " + CUR, notes.join(" · ")));
+  });
+  add(out, kp);
+  var line = balanceLine(P, code, which);
+  var kids = line.kids.filter(function (k) { return D.bal.cur[k.code] || D.bal.pri[k.code]; });
+  if (kids.length) {
+    add(out, h("h2", null, "Редове в него"));
+    add(out, table([th("Код"), th("Ред"), th("Към " + bgDate(D.meta.end), "num"), th("Към " + bgDate(D.meta.prior_end), "num")],
+      kids.map(function (k) {
+        var tr = h("tr", { class: "go" }, td(k.code, "code"), h("td", null, link("bl", k.code, P.sheet[k.code].text)),
+          num(D.bal.cur[k.code] || 0), num(D.bal.pri[k.code] || 0));
+        tr.addEventListener("click", goRow("bl", k.code));
+        return tr;
+      })));
+  }
+  add(out, h("h2", null, "Съставен от"));
+  add(out, h("div", { class: "filters" }, h("div", { class: "seg" },
+    ["cur", "pri"].map(function (w) {
+      return h("button", { type: "button", "aria-pressed": String(which === w), onclick: function () { remember("bdate", w); render(); } },
+        "към " + bgDate(w === "cur" ? D.meta.end : D.meta.prior_end));
+    })),
+    h("span", { class: "muted small" }, which === "pri" ? "Салдата към края на предходната година са началните салда във ведомостта." : "")));
+  var items = line.items.slice().sort(function (a, b) { return Math.abs(b.amount) - Math.abs(a.amount); });
+  var max = Math.max.apply(null, [0].concat(items.map(function (x) { return Math.abs(x.amount); })));
+  if (items.length) {
+    var state = { shown: PAGE };
+    var box = h("div");
+    var draw = function () {
+      box.replaceChildren();
+      add(box, table([th("Сметка"), th("Аналитичност / вид"), th("Наименование"), th("Салдо (Дт − Кт)", "num"), th("В реда", "num"), th(""), th("Правило"), th("Бележка")],
+        items.slice(0, state.shown).map(function (x) {
+          var it = D.items[x.i], kind = it[0], acc = it[1];
+          var what = kind === "analytic" ? (it[3] ? link("an", it[3], it[2]) : it[2]) :
+                     kind === "allocation" ? "разпределение (от счетоводителя)" : kind === "difference" ? "разлика във ведомостта" : "цялата сметка";
+          var tr = h("tr", { class: kind === "difference" ? "" : "go" },
+            h("td", { class: "code" }, acc && D.acc[acc] ? link("acc", acc, acc) : acc),
+            h("td", null, what), td(acc && D.acc[acc] ? D.acc[acc].n : ""),
+            num(which === "cur" ? it[6] : it[7]), num(x.amount), shareBar(x.amount, max),
+            td(which === "cur" ? it[8] : it[9], "muted small"), td(which === "cur" ? it[10] : it[11], "small"));
+          if (kind === "analytic" && it[3]) tr.addEventListener("click", goRow("an", it[3]));
+          else if (acc && D.acc[acc]) tr.addEventListener("click", goRow("acc", acc));
+          return tr;
+        })));
+      add(box, moreButton(Math.min(state.shown, items.length), items.length, function () { state.shown += PAGE; draw(); }));
+    };
+    draw();
+    add(out, box);
+  } else if (!kids.length) {
+    add(out, h("p", { class: "muted" }, "Няма суми на този ред към тази дата."));
+  }
+  add(out, h("p", null, mark(line.sum === line.value, "Сборът на " + (kids.length ? "редовете и " : "") + "сметките е " + money(line.sum) +
+    (line.sum === line.value ? " = стойността на реда" : " ≠ стойността на реда " + money(line.value)))));
+  return out;
+}
+
+function viewIncome() {
+  if (!D.opr.cur) return h("div", null, h("h1", null, "Отчет за приходите и разходите"),
+    h("p", { class: "lead" }, "Няма хронология за периода: ОПР не е съставен. Дайте хронологията (или главната книга за същия период)."));
+  var showZero = remember("zero") === "1";
+  var k = D.opr.k || {}, k0 = D.opr.k0 || {}, pri = D.opr.pri, cur = D.opr.cur;
+  var rows = [];
+  P.stmtOrder.forEach(function (code) {
+    var r = P.stmt[code];
+    if (r.kind === "section") {
+      rows.push(h("tr", { class: "sec" }, td(""), td(r.text), td(""), td("")));
+      return;
+    }
+    var c = cur[code] || 0, p = pri ? pri[code] || 0 : 0;
+    var has = c || p;
+    if (!has && !showZero && r.kind !== "total") return;
+    var drill = (r.kind === "article" || r.kind === "part" || r.kind === "incl") && c;
+    var tr = h("tr", { class: (r.kind === "total" || r.kind === "result" ? "b " : "") + (drill ? "go" : "") },
+      td(code, "code"), h("td", { style: "padding-left:" + (8 + 14 * Math.max(0, depth(P.stmt, code) - 1)) + "px" }, drill ? link("ol", code, r.text) : r.text),
+      h("td", { class: "num" }, lineValue(c, k[code])), h("td", { class: "num" }, pri ? lineValue(p, k0[code]) : ""));
+    if (drill) tr.addEventListener("click", goRow("ol", code));
+    rows.push(tr);
+  });
+  var res = cur.result || 0;
+  var prior = function (code) { return pri ? "предходна година: " + money(pri[code] || 0) : null; };
+  var kp = h("div", { class: "kpis" },
+    kpi("Приходи", money(cur["П-общо"] || 0) + " " + CUR, prior("П-общо")),
+    kpi("Разходи (с данъците)", money((cur["Р-общо"] || 0) + (cur["Р-10"] || 0) + (cur["Р-11"] || 0)) + " " + CUR,
+        pri ? "предходна година: " + money((pri["Р-общо"] || 0) + (pri["Р-10"] || 0) + (pri["Р-11"] || 0)) : null),
+    kpi(res >= 0 ? "Печалба" : "Загуба", money(Math.abs(res)) + " " + CUR, pri ? "предходна година: " + money(pri.result || 0) : null));
+  return h("div", null,
+    h("h1", null, "Отчет за приходите и разходите"),
+    h("p", { class: "lead" }, bgDate(D.meta.start) + " – " + bgDate(D.meta.end) + ", в " + unitsLabel() + ". Източник: " + (D.opr.source || "") +
+      (pri ? "; предходната година е от файла на клиента" + (D.opr.prior_note ? " (" + D.opr.prior_note + ")" : "") : "; предходната година не е дадена") +
+      ". Изберете статия: сметките и насрещните сметки, от които е, и документите им."),
+    kp, zeroToggle(),
+    table([th("Код"), th("Ред"), th(bgDate(D.meta.start) + " – " + bgDate(D.meta.end), "num"), th("Предходна година", "num")], rows, "stmt"),
+    outsideIncome());
+}
+
+// the movements of accounts 6 and 7 no line took: without a rule, or left out by one („—“)
+function outsideIncome() {
+  var none = [], left = [];
+  D.flows.forEach(function (f, i) {
+    if (f[4] || !f[6]) return;
+    (f[3] === "" ? none : left).push(i);
+  });
+  if (!none.length && !left.length) return null;
+  var head = [th("Сметка"), th("Страна"), th("Насрещна"), th("Наименование"), th("Сума", "num"), th("Правило"), th("Бележка")];
+  var rows = function (list) {
+    return list.map(function (i) {
+      var f = D.flows[i], id = flowId(f);
+      var tr = h("tr", { class: "go" }, h("td", { class: "code" }, link("fl", id, f[0])), td(f[1]), td(f[2], "code"),
+        td(D.acc[f[0]] ? D.acc[f[0]].n : ""), num(f[6]), td(f[8], "muted small"), td(f[9], "small"));
+      tr.addEventListener("click", goRow("fl", id));
+      return tr;
+    });
+  };
+  return h("div", null, h("h2", null, "Извън ОПР"),
+    none.length ? [h("p", null, mark(false, "Без правило — не са в ОПР: дайте им ред в „Съпоставяне ОПР“.")), table(head, rows(none))] : null,
+    left.length ? [h("p", { class: "lead" }, "Изключени с правило („—“): приключване, вътрешни обороти и други, които не са приход или разход."),
+                   table(head, rows(left))] : null);
+}
+
+function viewIncomeLine(code) {
+  var r = P.stmt[code];
+  if (!r) throw new Error("няма ред " + code);
+  var line = oprLine(P, code);
+  var out = h("div", null, h("h1", null, h("span", { class: "code" }, code), r.text));
+  var fix = D.opr.fix[code];
+  add(out, h("div", { class: "kpis" },
+    kpi(bgDate(D.meta.start) + " – " + bgDate(D.meta.end), money(line.value) + " " + CUR,
+        kilo((D.opr.k || {})[code] || 0) + " хил." + (fix ? " (закръгляне " + (fix > 0 ? "+" : MINUS) + Math.abs(fix) + ")" : "")),
+    D.opr.pri ? kpi("Предходна година (от файла на клиента)", money(D.opr.pri[code] || 0) + " " + CUR, kilo((D.opr.k0 || {})[code] || 0) + " хил.") : null));
+  if (P.hasJournal) {
+    var months = oprMonths(P, code);
+    var split = h("div", { class: "split" });
+    add(split, columnChart(months.map(function (v, m) { var p = D.meta.periods[m]; return { label: MONTHS[+p[2].split("-")[1] - 1], tip: monthName(m), value: v }; }),
+                           "Сумата на реда по месеци"));
+    add(split, table([th("Месец"), th("Сума", "num")], months.map(function (v, m) { return h("tr", null, td(monthName(m)), num(v)); })
+      .concat([h("tr", { class: "tot" }, td("Общо"), num(sum(months)))])));
+    add(out, h("div", { class: "card" }, h("h2", { style: "margin-top:0" }, "По месеци"),
+      h("p", { class: "lead" }, "Сумата на статиите на всеки месец (по счетоводната дата), които отиват на реда."), split));
+  }
+  var kids = line.kids.filter(function (k) { return k.value; });
+  if (kids.length) {
+    add(out, h("h2", null, "Части"));
+    add(out, table([th("Код"), th("Ред"), th("Сума", "num")], kids.map(function (k) {
+      var tr = h("tr", { class: k.value ? "go" : "" }, td(k.code, "code"), h("td", null, k.value ? link("ol", k.code, P.stmt[k.code].text) : P.stmt[k.code].text), num(k.value));
+      if (k.value) tr.addEventListener("click", goRow("ol", k.code));
+      return tr;
+    })));
+  }
+  if (line.flows.length) {
+    add(out, h("h2", null, "От кои сметки"));
+    var flows = line.flows.slice().sort(function (a, b) { return Math.abs(b.amount) - Math.abs(a.amount); });
+    var max = Math.max.apply(null, [0].concat(flows.map(function (x) { return Math.abs(x.amount); })));
+    add(out, table([th("Сметка"), th("Страна"), th("Насрещна"), th("Наименование"), th("Сума", "num"), th("В реда", "num"), th(""), th("Правило"), th("Бележка")],
+      flows.map(function (x) {
+        var f = D.flows[x.i], id = flowId(f);
+        var tr = h("tr", { class: "go" }, h("td", { class: "code" }, link("fl", id, f[0])), td(f[1]), td(f[2], "code"),
+          td(D.acc[f[0]] ? D.acc[f[0]].n : ""), num(f[6]), num(x.amount), shareBar(x.amount, max), td(f[8], "muted small"),
+          h("td", { class: "small" }, f[11] ? mark(null, "") : null,
+            f[3] === "П-2|Р-1" ? "изменение на запасите (П-2 при увеличение, Р-1 при намаление)" : f[9]));
+        tr.addEventListener("click", goRow("fl", id));
+        return tr;
+      })));
+  }
+  add(out, h("p", null, mark(line.sum === line.value, "Сборът е " + money(line.sum) + (line.sum === line.value ? " = стойността на реда" : " ≠ " + money(line.value)))));
+  return out;
+}
+
+function viewFlow(id) {
+  var i = P.flowById[id];
+  if (i === undefined) throw new Error("няма такава кореспонденция");
+  var f = D.flows[i];
+  var out = h("div", null, h("h1", null, h("span", { class: "code" }, f[0] + " " + f[1] + " / " + f[2]),
+    (D.acc[f[0]] ? D.acc[f[0]].n : "") + " ↔ " + (D.acc[f[2]] ? D.acc[f[2]].n : "")));
+  add(out, h("div", { class: "kpis" },
+    kpi("Сума", money(f[6]) + " " + CUR, f[1] === "Дт" ? "Дт " + f[0] + " / Кт " + f[2] : "Дт " + f[2] + " / Кт " + f[0]),
+    kpi("В ОПР", f[4] ? f[4] + " " + money(f[7]) : "не е в ОПР", f[1] === f[5] ? "страната прибавя към реда" : "страната изважда от реда"),
+    kpi("Правило", f[8], f[11] ? h("span", null, mark(null, "да се потвърди: "), f[9]) : (f[9] || null))));
+  if (f[4]) add(out, h("p", null, "Ред: ", link("ol", f[4], f[4] + " " + (P.stmt[f[4]] ? P.stmt[f[4]].text : ""))));
+  var refs = f[10];
+  var state = { shown: PAGE };
+  var box = h("div");
+  function draw() {
+    box.replaceChildren();
+    add(box, table([th("Дата"), th("СС"), th("Документ"), th("Номер"), th("Контрагент"), th("Сума", "num"), th("Взема се")],
+      refs.slice(0, state.shown).map(function (pi) {
+        var p = D.pairs[pi], e = p[0] >= 0 ? D.E[p[0]] : null;
+        if (!e) return h("tr", null, td("от главната книга", "muted"), td(""), td(""), td(""), td(""), num(p[3]), td(HOW[p[4]], "muted small"));
+        var tr = h("tr", { class: "go" }, td(bgDate(e[7] || e[6])), h("td", null, link("e", p[0], e[2])), td(S[e[4]]), td(e[5]), td(S[e[8]]), num(p[3]), td(HOW[p[4]], "muted small"));
+        tr.addEventListener("click", goRow("e", p[0]));
+        return tr;
+      })));
+    add(box, moreButton(Math.min(state.shown, refs.length), refs.length, function () { state.shown += PAGE; draw(); }));
+  }
+  draw();
+  add(out, h("h2", null, "Статиите"), box);
+  var total = sum(refs, function (pi) { return D.pairs[pi][3]; });
+  add(out, h("p", null, mark(total === f[6], "Сборът на статиите е " + money(total) + (total === f[6] ? " = сумата" : " ≠ " + money(f[6])))));
+  return out;
+}
+
+// the balance month by month, drawn on the side it usually stands (a liability's Кт balance upwards); the
+// tooltip and the table beside the chart give the side
+function formation(title, opening, months) {
+  var last = months.length ? months[months.length - 1].value : opening;
+  var flip = last < 0 || (last === 0 && opening < 0) ? -1 : 1;
+  var points = [{ label: "нач.", tip: "Начално салдо към " + bgDate(D.meta.start), value: opening, shown: flip * opening }];
+  months.forEach(function (x) {
+    var p = D.meta.periods[x.m];
+    points.push({ label: MONTHS[+p[2].split("-")[1] - 1], tip: "Салдо към " + bgDate(p[2]), value: x.value, shown: flip * x.value });
+  });
+  return h("div", null, h("div", { class: "muted small" }, flip < 0 ? "Салдо Кт" : "Салдо Дт"), lineChart(points, title));
+}
+
+function viewAccount(code) {
+  var a = D.acc[code];
+  if (!a) throw new Error("няма сметка " + code + " във ведомостта");
+  var out = h("div", null, h("h1", null, h("span", { class: "code" }, code), a.n));
+  add(out, h("div", { class: "kpis" },
+    kpi("Начално салдо към " + bgDate(D.meta.start), balanceWord(a.o)), kpi("Оборот Дт", money(a.d)), kpi("Оборот Кт", money(a.k)),
+    kpi("Крайно салдо към " + bgDate(D.meta.end), balanceWord(a.c))));
+  var months = accountMonths(P, code);
+  var bad = months.filter(function (x) { return !x.ok; }).length;
+  var card = h("div", { class: "card" }, h("h2", { style: "margin-top:0" }, "Как се образува салдото"),
+    h("p", { class: "lead" }, "Началното салдо плюс оборотите на всеки месец дават салдото в края му" +
+      (P.hasJournal ? "; оборотите са сумите на статиите от хронологията и се сверяват с ведомостта." : " (по ведомостта).")));
+  var split = h("div", { class: "split" });
+  add(split, formation("Салдото на " + code + " по месеци", a.o, months.map(function (x) { return { m: x.m, value: x.c }; })));
+  add(split, table([th("Месец"), th("Дт", "num"), th("Кт", "num"), th("Салдо", "num"), P.hasJournal ? th("Хронология") : null],
+    months.map(function (x) {
+      return h("tr", null, td(monthName(x.m)), num(x.d), num(x.k), h("td", { class: "num" }, balanceWord(x.c)),
+               P.hasJournal ? h("td", null, x.ok ? mark(true, "") : mark(false, "Дт " + money(x.rd) + ", Кт " + money(x.rk))) : null);
+    })));
+  add(card, split);
+  if (P.hasJournal) add(card, h("p", null, mark(bad === 0, bad === 0 ? "Ведомостта = начално салдо + хронологията за всеки месец" : bad + " месеца не се засичат с хронологията")));
+  add(out, card);
+  // where the account is in the reports: its balance by line at both dates (its analytics summed per line),
+  // and its movements in the ОПР
+  var used = (P.itemsByAccount[code] || []).map(function (i) { return D.items[i]; });
+  var flows = P.flowsByAccount[code] || [];
+  if (used.length || flows.length) {
+    add(out, h("h2", null, "В отчетите"));
+    var groups = {}, order = [];
+    used.forEach(function (it) {
+      [["cur", D.meta.end, it[4], it[6]], ["pri", D.meta.prior_end, it[5], it[7]]].forEach(function (x) {
+        if (x[3] === null || x[3] === undefined) return;
+        var key = x[0] + "\u0001" + (x[2] || "");
+        if (!groups[key]) { groups[key] = { date: x[1], line: x[2] || "", n: 0, whole: 0, alloc: 0, sum: 0 }; order.push(key); }
+        var g = groups[key];
+        g.sum += x[3];
+        if (it[0] === "analytic") g.n++; else if (it[0] === "allocation") g.alloc++; else g.whole++;
+      });
+    });
+    order.sort(function (x, y) { return (x < y ? -1 : x > y ? 1 : 0); });          // "cur…" before "pri…", then by line
+    var rows = order.map(function (key) {
+      var g = groups[key], what = [];
+      if (g.whole) what.push("цялата сметка");
+      if (g.n) what.push(g.n === 1 ? "1 аналитичност" : g.n + " аналитичности");
+      if (g.alloc) what.push("разпределение");
+      var tr = h("tr", { class: g.line && g.line !== "—" ? "go" : "" }, td("Баланс към " + bgDate(g.date)),
+        h("td", null, g.line && g.line !== "—" ? link("bl", g.line, g.line + " " + short(P.sheet[g.line] ? P.sheet[g.line].text : "")) :
+          (g.line === "—" ? "не е в баланса" : mark(false, "без ред"))),
+        td(what.join(", ")), h("td", { class: "num" }, balanceWord(g.sum)));
+      if (g.line && g.line !== "—") tr.addEventListener("click", goRow("bl", g.line));
+      return tr;
+    });
+    flows.forEach(function (i) {
+      var f = D.flows[i];
+      var tr = h("tr", { class: "go" }, td("ОПР"),
+        h("td", null, f[4] ? link("ol", f[4], f[4] + " " + short(P.stmt[f[4]] ? P.stmt[f[4]].text : "")) : (f[3] === "" ? mark(false, "без ред") : "не е в ОПР")),
+        h("td", null, link("fl", flowId(f), f[1] + " срещу " + f[2])), num(f[6]));
+      tr.addEventListener("click", goRow("fl", flowId(f)));
+      rows.push(tr);
+    });
+    add(out, table([th("Отчет"), th("Ред"), th("Какво"), th("Сума", "num")], rows));
+  }
+  if (a.a.some(function (x) { return x[2] || x[3] || x[4] || x[5]; })) {
+    add(out, h("h2", null, "Аналитичности (" + a.a.filter(function (x) { return x[2] || x[3] || x[4] || x[5]; }).length + ")"));
+    add(out, analyticsTable(code));
+  }
+  if (P.hasJournal) {
+    add(out, h("h2", null, "Статиите по сметката"));
+    add(out, entryList(P.linesByAccount[code] || [], { account: code }));
+  }
+  return out;
+}
+
+function analyticsTable(code) {
+  var a = D.acc[code];
+  var state = { shown: PAGE, q: "" };
+  var box = h("div");
+  var input = h("input", { type: "search", placeholder: "Търсене на аналитичност…", oninput: function (ev) { state.q = ev.target.value.toLowerCase(); state.shown = PAGE; draw(); } });
+  function draw() {
+    box.replaceChildren();
+    var list = a.a.filter(function (x) { return (x[2] || x[3] || x[4] || x[5]) && (!state.q || x[1].toLowerCase().indexOf(state.q) >= 0); });
+    add(box, table([th("Наименование"), th("Начално салдо", "num"), th("Дт", "num"), th("Кт", "num"), th("Крайно салдо", "num"), P.hasJournal ? th("Хронология") : null],
+      list.slice(0, state.shown).map(function (x) {
+        var am = P.hasJournal ? analyticMonths(P, x[0]) : null;
+        var tr = h("tr", { class: "go" }, h("td", null, link("an", x[0], x[1])), h("td", { class: "num" }, balanceWord(x[2])), num(x[3]), num(x[4]),
+          h("td", { class: "num" }, balanceWord(x[5])), am ? h("td", null, mark(am.ok, am.ok ? "" : "по хронологията " + balanceWord(am.closing))) : null);
+        tr.addEventListener("click", goRow("an", x[0]));
+        return tr;
+      })));
+    add(box, moreButton(Math.min(state.shown, list.length), list.length, function () { state.shown += PAGE; draw(); }));
+  }
+  draw();
+  return h("div", null, h("div", { class: "filters" }, input), box);
+}
+
+function viewAnalytic(key) {
+  var a = P.analytic[key];
+  if (!a) throw new Error("няма такава аналитичност");
+  var out = h("div", null, h("h1", null, h("span", { class: "code" }, a.account), a.name));
+  add(out, h("p", { class: "lead" }, "Аналитичност на сметка ", link("acc", a.account, a.account + " " + (D.acc[a.account] ? D.acc[a.account].n : ""))));
+  add(out, h("div", { class: "kpis" }, kpi("Начално салдо към " + bgDate(D.meta.start), balanceWord(a.o)), kpi("Оборот Дт", money(a.d)),
+    kpi("Оборот Кт", money(a.k)), kpi("Крайно салдо към " + bgDate(D.meta.end), balanceWord(a.c))));
+  if (P.hasJournal) {
+    var am = analyticMonths(P, key);
+    var card = h("div", { class: "card" }, h("h2", { style: "margin-top:0" }, "Как се образува салдото"));
+    var split = h("div", { class: "split" });
+    add(split, formation("Салдото по месеци", a.o, am.months.map(function (x) { return { m: x.m, value: x.rc }; })));
+    add(split, table([th("Месец"), th("Дт", "num"), th("Кт", "num"), th("Салдо", "num")], am.months.map(function (x) {
+      return h("tr", null, td(monthName(x.m)), num(x.rd), num(x.rk), h("td", { class: "num" }, balanceWord(x.rc)));
+    })));
+    add(card, split, h("p", null, mark(am.ok, am.ok ? "Началното салдо + статиите = крайното салдо във ведомостта" :
+      "По статиите крайното салдо е " + balanceWord(am.closing) + ", във ведомостта " + balanceWord(a.c))));
+    add(out, card, h("h2", null, "Статиите"), entryList(P.linesByKey[key] || [], { account: a.account }));
+  }
+  var used = (P.itemsByAccount[a.account] || []).map(function (i) { return D.items[i]; }).filter(function (it) { return it[0] === "analytic" && it[3] === key; });
+  if (used.length) {
+    add(out, h("h2", null, "В баланса"));
+    add(out, table([th("Към"), th("Ред"), th("Салдо", "num"), th("Правило")], [].concat.apply([], used.map(function (it) {
+      return [["cur", D.meta.end, it[4], it[6]], ["pri", D.meta.prior_end, it[5], it[7]]].filter(function (x) { return x[3] !== null; }).map(function (x) {
+        return h("tr", null, td(bgDate(x[1])), h("td", null, x[2] && x[2] !== "—" ? link("bl", x[2], x[2] + " " + short(P.sheet[x[2]].text)) : "—"),
+                 h("td", { class: "num" }, balanceWord(x[3])), td(it[8], "muted small"));
+      });
+    }))));
+  }
+  return out;
+}
+
+// the entries' lines of an account or analytic, with filters and paging
+function entryList(refs, opts) {
+  var state = { shown: PAGE, month: "", side: "", q: "" };
+  var box = h("div");
+  var months = h("select", { onchange: function (ev) { state.month = ev.target.value; state.shown = PAGE; draw(); } },
+    h("option", { value: "" }, "всички месеци"), D.meta.periods.map(function (p, m) { return h("option", { value: String(m) }, monthName(m)); }));
+  var sides = h("select", { onchange: function (ev) { state.side = ev.target.value; state.shown = PAGE; draw(); } },
+    h("option", { value: "" }, "Дт и Кт"), h("option", { value: "0" }, "само Дт"), h("option", { value: "1" }, "само Кт"));
+  var input = h("input", { type: "search", placeholder: "Контрагент, номер, сума…", oninput: function (ev) { state.q = ev.target.value.toLowerCase().trim(); state.shown = PAGE; draw(); } });
+  var sorted = refs.slice().sort(function (x, y) { var a = D.E[x[0]], b = D.E[y[0]]; return (a[7] || a[6]).localeCompare(b[7] || b[6]) || x[0] - y[0]; });
+  function draw() {
+    box.replaceChildren();
+    var cents = state.q ? amountQuery(state.q) : null;
+    var list = sorted.filter(function (ref) {
+      var e = D.E[ref[0]], l = e[12][ref[1]];
+      if (state.month !== "" && String(e[11]) !== state.month) return false;
+      if (state.side !== "" && String(l[0]) !== state.side) return false;
+      if (state.q) {
+        var hay = [e[5], S[e[4]], S[e[8]], S[e[9]], S[e[10]], S[l[2]]].join("\u0001").toLowerCase();
+        if (hay.indexOf(state.q) < 0 && !(cents !== null && l[4] === cents)) return false;
+      }
+      return true;
+    });
+    var td_ = sum(list, function (ref) { var l = D.E[ref[0]][12][ref[1]]; return l[0] === 0 ? l[4] : 0; });
+    var tk = sum(list, function (ref) { var l = D.E[ref[0]][12][ref[1]]; return l[0] === 1 ? l[4] : 0; });
+    add(box, table([th("Дата"), th("СС"), th("Документ"), th("Номер"), th("Контрагент"), th("Аналитичност"), th("Дт", "num"), th("Кт", "num"), th("Насрещни")],
+      list.slice(0, state.shown).map(function (ref) {
+        var e = D.E[ref[0]], l = e[12][ref[1]];
+        var tr = h("tr", { class: "go" }, td(bgDate(e[7] || e[6])), h("td", null, link("e", ref[0], e[2])), td(S[e[4]]), td(e[5]), td(S[e[8]]),
+          td(S[l[2]], "small"), l[0] === 0 ? num(l[4]) : td(""), l[0] === 1 ? num(l[4]) : td(""), td(counterAccounts(P, e, l[0]).join(", "), "code"));
+        tr.addEventListener("click", goRow("e", ref[0]));
+        return tr;
+      }).concat(list.length ? [h("tr", { class: "tot" }, td("Общо"), td(""), td(""), td(""), td(""), td(""), num(td_), num(tk), td(""))] : [])));
+    add(box, moreButton(Math.min(state.shown, list.length), list.length, function () { state.shown += PAGE; draw(); }));
+  }
+  draw();
+  return h("div", null, h("div", { class: "filters" }, months, sides, input), box);
+}
+
+function viewEntry(id) {
+  var j = +id, e = D.E[j];
+  if (!e) throw new Error("няма такава статия");
+  var out = h("div", null, h("h1", null, h("span", { class: "code" }, "статия " + e[2]), (S[e[4]] || "документ") + (e[5] ? " № " + e[5] : "") + (e[6] ? " от " + bgDate(e[6]) : "")));
+  var info = h("dl", { class: "info" });
+  [["Документ", S[e[4]]], ["Номер", e[5]], ["Дата", bgDate(e[6])], ["Счетоводна дата", bgDate(e[7])], ["Контрагент", S[e[8]]],
+   ["Операция", S[e[9]]], ["Коментар", S[e[10]]], ["Папка", S[e[3]]], ["ID / СС", e[1] + " / " + e[2]], ["Ред в хронологията", "№ " + e[0]],
+   ["Месец", e[11] >= 0 ? monthName(e[11]) : "извън периода"]].forEach(function (x) {
+    if (x[1]) { add(info, h("dt", null, x[0])); add(info, h("dd", null, x[1])); }
+  });
+  add(out, h("div", { class: "card" }, info));
+  var td_ = 0, tk = 0;
+  var rows = e[12].map(function (l) {
+    if (l[0] === 0) td_ += l[4]; else tk += l[4];
+    var key = S[l[5]];
+    var tr = h("tr", { class: "go" }, td(l[0] === 0 ? "Дт" : "Кт"), h("td", { class: "code" }, D.acc[l[1]] ? link("acc", l[1], l[1]) : l[1]),
+      td(D.acc[l[1]] ? D.acc[l[1]].n : ""), h("td", null, key && P.analytic[key] ? link("an", key, S[l[2]]) : S[l[2]]), td(l[3], "small"),
+      l[0] === 0 ? num(l[4]) : td(""), l[0] === 1 ? num(l[4]) : td(""));
+    tr.addEventListener("click", key && P.analytic[key] ? goRow("an", key) : goRow("acc", l[1]));
+    return tr;
+  });
+  rows.push(h("tr", { class: "tot" }, td("Общо"), td(""), td(""), td(""), td(""), num(td_), num(tk)));
+  add(out, h("h2", null, "Редовете на статията"), table([th("Страна"), th("Сметка"), th("Наименование"), th("Аналитичност"), th("Партида"), th("Дт", "num"), th("Кт", "num")], rows));
+  add(out, h("p", null, mark(td_ === tk, td_ === tk ? "Дт = Кт" : "Дт ≠ Кт: разлика " + money(td_ - tk))));
+  var doc = (P.byDoc[S[e[3]] + "\u0001" + e[1]] || []).filter(function (x) { return x !== j; });
+  if (doc.length) {
+    add(out, h("h2", null, "Другите статии на документа (папка " + S[e[3]] + ", ID " + e[1] + ")"));
+    add(out, table([th("СС"), th("Документ"), th("Номер"), th("Дата"), th("Сума Дт", "num")], doc.slice(0, 200).map(function (x) {
+      var o = D.E[x];
+      var tr = h("tr", { class: "go" }, h("td", null, link("e", x, o[2])), td(S[o[4]]), td(o[5]), td(bgDate(o[6])), num(sum(o[12], function (l) { return l[0] === 0 ? l[4] : 0; })));
+      tr.addEventListener("click", goRow("e", x));
+      return tr;
+    })));
+  }
+  var flows = [];
+  (P.pairsByEntry[j] || []).forEach(function (pi) { (P.flowOfPair[pi] || []).forEach(function (fi) { flows.push([pi, fi]); }); });
+  if (flows.length) {
+    add(out, h("h2", null, "В ОПР"));
+    add(out, table([th("Кореспонденция"), th("Ред"), th("Сума", "num")], flows.map(function (x) {
+      var p = D.pairs[x[0]], f = D.flows[x[1]];
+      return h("tr", null, h("td", null, link("fl", flowId(f), "Дт " + p[1] + " / Кт " + p[2] + " (" + f[0] + " " + f[1] + ")")),
+               h("td", null, f[4] ? link("ol", f[4], f[4] + " " + short(P.stmt[f[4]] ? P.stmt[f[4]].text : "")) : "не е в ОПР"), num(p[3]));
+    })));
+  }
+  return out;
+}
+
+function viewLedger() {
+  var state = { q: remember("ovq") || "", open: {} };
+  var box = h("div");
+  var input = h("input", { type: "search", placeholder: "Сметка или наименование…", value: state.q, oninput: function (ev) { state.q = ev.target.value.trim().toLowerCase(); remember("ovq", state.q); draw(); } });
+  var codes = Object.keys(D.acc).sort();
+  var checked = {};
+  if (P.hasJournal) codes.forEach(function (c) { checked[c] = accountMonths(P, c).every(function (x) { return x.ok; }); });
+  function cells(o, d, k, c) {
+    return [num(Math.max(o, 0)), num(Math.max(-o, 0)), num(d), num(k), num(Math.max(c, 0)), num(Math.max(-c, 0))];
+  }
+  function draw() {
+    box.replaceChildren();
+    var rows = [], tot = [0, 0, 0, 0, 0, 0];
+    codes.forEach(function (code) {
+      var a = D.acc[code];
+      if (!(a.o || a.d || a.k || a.c)) return;
+      if (state.q && code.indexOf(state.q) !== 0 && a.n.toLowerCase().indexOf(state.q) < 0) return;
+      [Math.max(a.o, 0), Math.max(-a.o, 0), a.d, a.k, Math.max(a.c, 0), Math.max(-a.c, 0)].forEach(function (v, i) { tot[i] += v; });
+      var open = !!state.open[code];
+      var tg = a.a.length ? h("button", { class: "toggle", type: "button", "aria-expanded": String(open), title: "аналитичности",
+        onclick: function () { state.open[code] = !open; draw(); } }, open ? "▾" : "▸") : h("span", { class: "toggle" });
+      var tr = h("tr", { class: "go b" }, h("td", { class: "code" }, tg, link("acc", code, code)), td(a.n), cells(a.o, a.d, a.k, a.c),
+        P.hasJournal ? h("td", null, mark(checked[code], "")) : null);
+      tr.addEventListener("click", goRow("acc", code));
+      rows.push(tr);
+      if (open) a.a.forEach(function (x) {
+        if (!(x[2] || x[3] || x[4] || x[5])) return;
+        var r2 = h("tr", { class: "go" }, td(""), h("td", { style: "padding-left:22px" }, link("an", x[0], x[1])), cells(x[2], x[3], x[4], x[5]),
+          P.hasJournal ? h("td", null, mark(analyticMonths(P, x[0]).ok, "")) : null);
+        r2.addEventListener("click", goRow("an", x[0]));
+        rows.push(r2);
+      });
+    });
+    rows.push(h("tr", { class: "tot" }, td(""), td(state.q ? "Общо (показаните)" : "Общо"), tot.map(function (v) { return num(v); }), P.hasJournal ? td("") : null));
+    add(box, table([th("Сметка"), th("Наименование"), th("Нач. Дт", "num"), th("Нач. Кт", "num"), th("Оборот Дт", "num"), th("Оборот Кт", "num"),
+                    th("Кр. Дт", "num"), th("Кр. Кт", "num"), P.hasJournal ? th("Хронология") : null], rows));
+  }
+  draw();
+  var bad = P.hasJournal ? codes.filter(function (c) { return !checked[c]; }).length : 0;
+  return h("div", null, h("h1", null, "Оборотна ведомост"),
+    h("p", { class: "lead" }, bgDate(D.meta.start) + " – " + bgDate(D.meta.end) + ", в " + CUR + ". Началните салда са от ведомостта; " +
+      (P.hasJournal ? "колоната „Хронология“ казва дали началното салдо плюс статиите дават оборотите и салдото на ведомостта за всеки месец." : "няма хронология.")),
+    P.hasJournal ? h("p", null, mark(bad === 0, bad === 0 ? "Всички сметки: ведомостта = начални салда + хронологията" : bad + " сметки не се засичат с хронологията")) : null,
+    h("div", { class: "filters" }, input), box);
+}
+
+function viewDocs(q) {
+  var state = { q: q || remember("docq") || "", shown: PAGE };
+  var box = h("div");
+  var input = h("input", { type: "search", placeholder: "Номер, контрагент, сметка, сума (1234,56)…", value: state.q, autofocus: true,
+    oninput: function (ev) { state.q = ev.target.value; remember("docq", state.q); state.shown = PAGE; draw(); } });
+  function draw() {
+    box.replaceChildren();
+    if (!P.hasJournal) { add(box, h("p", { class: "muted" }, "Няма хронология: няма документи.")); return; }
+    var found = search(P, state.q, 2000);
+    if (!state.q.trim()) { add(box, h("p", { class: "muted" }, D.E.length + " статии в периода. Въведете текст, номер, сметка или сума.")); return; }
+    add(box, table([th("Дата"), th("СС"), th("Документ"), th("Номер"), th("Контрагент"), th("Сметки"), th("Сума Дт", "num")],
+      found.slice(0, state.shown).map(function (j) {
+        var e = D.E[j];
+        var tr = h("tr", { class: "go" }, td(bgDate(e[7] || e[6])), h("td", null, link("e", j, e[2])), td(S[e[4]]), td(e[5]), td(S[e[8]]),
+          td(e[12].map(function (l) { return (l[0] === 0 ? "Дт " : "Кт ") + l[1]; }).join(", "), "code"),
+          num(sum(e[12], function (l) { return l[0] === 0 ? l[4] : 0; })));
+        tr.addEventListener("click", goRow("e", j));
+        return tr;
+      })));
+    add(box, moreButton(Math.min(state.shown, found.length), found.length, function () { state.shown += PAGE; draw(); }));
+  }
+  draw();
+  return h("div", null, h("h1", null, "Документи"), h("p", { class: "lead" }, "Търсене в статиите на периода."), h("div", { class: "filters" }, input), box);
+}
+
+function viewChecks() {
+  var groups = {};
+  D.checks.forEach(function (c) { push(groups, c[0], c); });
+  var out = h("div", null, h("h1", null, "Контроли"), h("p", { class: "lead" }, "✓ наред · ✗ за оправяне · ? за сведение или за потвърждение от счетоводителя."));
+  Object.keys(groups).forEach(function (g) {
+    add(out, h("h2", null, g));
+    add(out, table(null, groups[g].map(function (c) { return h("tr", null, h("td", { style: "width:28px" }, mark(c[1], "")), td(c[2])); })));
+  });
+  var c = checkAll(P), rows = [];
+  var line = function (ok, text, list, type) {
+    var shown = list.slice(0, 30).map(function (x) {
+      if (type === "acc") return link("acc", x, x);
+      if (type === "an") return link("an", x, P.analytic[x] ? P.analytic[x].account + " " + P.analytic[x].name : x);
+      if (type === "fl") return link("fl", x, x.replace(/~/g, " "));
+      return x;
+    });
+    var tail = [];
+    shown.forEach(function (n, i) { if (i) tail.push(", "); tail.push(n); });
+    if (list.length > 30) tail.push(" и още " + (list.length - 30));
+    rows.push(h("tr", null, h("td", { style: "width:28px" }, mark(ok, "")), h("td", null, text, list.length ? [": "].concat(tail) : null)));
+  };
+  line(!c.balance.length && !c.opr.length, "Всеки ред на баланса и ОПР е сборът на това, до което се разгръща (" + c.lines + " проверки)", c.balance.concat(c.opr));
+  line(!c.flows.length, "Всяка кореспонденция е сборът на статиите си", c.flows, "fl");
+  if (P.hasJournal) {
+    line(!c.accounts.length, "Всяка сметка: началното салдо плюс статиите на всеки месец дават оборотите и салдото на ведомостта", c.accounts, "acc");
+    line(!c.analytics.length, "Всяка аналитичност: началното салдо плюс статиите дават крайното ѝ салдо", c.analytics, "an");
+  }
+  add(out, h("h2", null, "Този файл"), table(null, rows));
+  return out;
+}
+
+var ROOT_VIEWS = { bal: viewBalance, opr: viewIncome, ov: viewLedger, docs: function () { return viewDocs(""); }, checks: viewChecks };
+var VIEWS = { bl: viewBalanceLine, ol: viewIncomeLine, acc: viewAccount, an: viewAnalytic, fl: viewFlow, e: viewEntry, q: viewDocs };
+
+// -- the frame
+document.getElementById("firm").textContent = D.meta.firm + (D.meta.eik ? " · ЕИК " + D.meta.eik : "");
+document.getElementById("sub").textContent = "Разгъваем отчет · " + bgDate(D.meta.start) + " – " + bgDate(D.meta.end) +
+  " · сравнителни данни към " + bgDate(D.meta.prior_end) + " · " + CUR;
+var tabs = document.getElementById("tabs");
+var bad = D.checks.filter(function (c) { return c[1] === false; }).length;
+ROOTS.forEach(function (r) {
+  add(tabs, h("a", { href: "#" + r, "data-root": r }, ROOT_NAME[r], r === "checks" && bad ? h("span", { class: "badge", title: "за оправяне" }, bad) : null));
+});
+var seg = document.getElementById("units");
+function drawUnits() {
+  seg.replaceChildren();
+  [["k", "хил. " + CUR], ["eur", CUR]].forEach(function (u) {
+    add(seg, h("button", { type: "button", "aria-pressed": String(units === u[0]), onclick: function () { units = u[0]; remember("units", units); drawUnits(); render(); } }, u[1]));
+  });
+}
+drawUnits();
+document.getElementById("print").addEventListener("click", function () { window.print(); });
+var f = D.meta.files;
+document.getElementById("foot").textContent = "Съставено на " + bgDate(D.meta.built) + " от: ведомост „" + (f["ведомост"] || "") + "“" +
+  (f["хронология"] ? ", хронология „" + f["хронология"] + "“" : "") + (f["главна книга"] ? ", главна книга „" + f["главна книга"] + "“" : "") +
+  (D.meta.client_file ? ", правила на клиента „" + D.meta.client_file + "“" : ", типичните правила") +
+  ". Сумите са в " + CUR + " до цент; отчетите в хиляди са закръглени по метода на най-големия остатък.";
+window.addEventListener("hashchange", render);
+render();
+})();
+</script>
+</body>
+</html>
