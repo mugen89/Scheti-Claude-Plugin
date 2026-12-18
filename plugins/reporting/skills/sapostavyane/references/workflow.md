@@ -9,7 +9,16 @@ The plugin's skills build from the same exports and the same model:
 - `obratna-vrazka-otcheti` — the clients' history and the feedback, exported
   for the developer.
 
-What they share is here. Read it once per conversation.
+The separate reports, each a workbook with live formulas, built only when the
+accountant asks for it by name (the main report is the баланс with the ОПР):
+- `parichni-potoci` — the ОПП by the direct method, „Парични потоци … .xlsx“
+  (`cash-flow.md`);
+- `sobstven-kapital` — the ОСК, „Собствен капитал … .xlsx“ (`equity.md`);
+- `dalgotraini-aktivi` — the справка за дълготрайните активи, „Дълготрайни
+  активи … .xlsx“ (`fixed-assets.md`);
+- `pokazateli` — the economic ratios, „Показатели … .xlsx“ (`ratios.md`).
+
+What they all share is here. Read it once per conversation.
 
 ## Contents
 1. What is wanted
@@ -39,8 +48,9 @@ files. The sheet „Данни“ of the forms gives the asset sum and the net r
 the average staff count is not in the books: ask it when the category matters.
 
 The plugin makes the баланс and the ОПР, in the full forms of the НСС (the ОПР
-by nature). Not yet: the abbreviated forms of micro and small companies (ВО-02),
-the ОПП, the ОСК and the приложение.
+by nature). It also makes the separate reports above, when they are asked for.
+Not yet: the abbreviated forms of micro and small companies (ВО-02) and the
+приложение.
 
 ## 2. The exports
 
@@ -75,8 +85,11 @@ python "<skill-dir>/scripts/report.py" "<ведомост>.XLS" "<хроноло
   yet gets the typical ones. Every run is recorded in the client's history: the
   report built, a workbook read back, files the script could not read, a
   failure (§5).
-- `--only` names the outputs, comma-separated: each skill builds its own. When
-  the accountant wants all three, leave it out.
+- `--only` names the outputs, comma-separated: each skill builds its own. The
+  three main ones are `forms`, `mapping` and `explorer`; leave `--only` out
+  for all three. The separate reports are `cashflow`, `equity`,
+  `fixed-assets` and `ratios`, and each is built only when `--only` names it.
+  Their summary comes after the баланс's and the ОПР's, with their own checks.
 - `--json` prints the figures and the checks as JSON, for your own reading.
 - Exit 2 is an input error: its message (after „ГРЕШКА:“) says what is missing
   or wrong — tell the user in plain words. It is recorded too: an export the

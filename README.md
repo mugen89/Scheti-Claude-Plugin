@@ -5,8 +5,9 @@
 Два плъгина в един пазар (marketplace):
 - **scheti** — импорт: документите на клиента → файл за импорт в Счетоводство
   Плюс (описан първо);
-- **reporting** — отчети: баланс и ОПР от експортите на Счетоводство Плюс
-  (раздел „Reporting — баланс и ОПР“).
+- **reporting** — отчети: баланс и ОПР от експортите на Счетоводство Плюс,
+  а при поискване ОПП, ОСК, справка за ДА и икономически показатели (раздел
+  „Reporting — баланс и ОПР“).
 
 Уменията (skills) на плъгина **scheti** превръщат документите на клиента —
 Excel, CSV, TXT, експорти от други програми и от AI Accounting — във файл за
@@ -161,7 +162,7 @@ Claude като всеки разговор — за него важат пра�
   data-api.ecb.europa.eu). Ако го няма, Claude казва това и дава
   връзките.
 
-## Reporting — баланс и ОПР (0.4.0)
+## Reporting — баланс и ОПР (0.5.0)
 
 Плъгинът **reporting** съставя баланса и отчета за приходите и разходите —
 основата на годишния финансов отчет — от експортите на Счетоводство Плюс и
@@ -191,6 +192,18 @@ Claude като всеки разговор — за него важат пра�
 Изборите за всеки клиент се пазят в `scheti-clients/<ЕИК>/reporting.json` и
 следващият отчет ги следва.
 
+**Отделни отчети** — всеки със свое умение; Claude ги прави само когато ги
+поискате по име:
+- `parichni-potoci` — **„Парични потоци … .xlsx“**: ОПП по прекия метод;
+- `sobstven-kapital` — **„Собствен капитал … .xlsx“**: ОСК;
+- `dalgotraini-aktivi` — **„Дълготрайни активи … .xlsx“**: справката за
+  нетекущите активи;
+- `pokazateli` — **„Показатели … .xlsx“**: икономическите показатели.
+
+Всеки е Excel с живи формули: формата в хиляди и до цент (показателите — с
+превключвател), движенията с жълт падащ списък за реда и контролите спрямо
+баланса и ОПР.
+
 **Вид.** Балансът и ОПР са оцветени по страна и ниво: активът и приходите в
 зелено, пасивът и разходите в червено, разделите и групите в по-светли
 тонове, а предходната година — с една степен по-тъмна. Така е в „Отчети“ и в
@@ -211,15 +224,16 @@ Claude като всеки разговор — за него важат пра�
 се появи новият плъгин. В Claude Code: `/plugin marketplace update scheti`,
 после `/plugin install reporting@scheti` и `/reload-plugins`.
 
-**Данни.** Скриптовете на reporting не излизат в интернет. Трите файла
+**Данни.** Скриптовете на reporting не излизат в интернет. Файловете
 съдържат книгите на клиента — разгъваемият отчет има всички статии за
-периода: пазете ги в папката на клиента и ги давайте само на онзи, който може
+периода, а ОПП, ОСК и справката за ДА — статиите на своите движения: пазете ги
+в папката на клиента и ги давайте само на онзи, който може
 да ги види. Историята и дневникът за разработчика не съдържат статиите — само
 итоговете, проверките и забележките.
 
 **Ограничения:**
 - пълните форми по НСС, ОПР по същност; съкратените форми за микро и малки
-  предприятия, ОПП, ОСК и приложението още ги няма;
+  предприятия и приложението още ги няма;
 - изпробван е с книгите на една фирма — проверявайте всеки отчет: листа
   „Контроли“ и въпросите с „?“;
 - правилата за сметките са типичните; на първия отчет за клиент Claude пита
@@ -259,7 +273,7 @@ More skills:
 The records stay in the working folder's `scheti-clients`. Claude talks to the
 user in Bulgarian.
 
-**Reporting** (`reporting@scheti`, 0.4.0) builds the balance sheet and the
+**Reporting** (`reporting@scheti`, 0.5.0) builds the balance sheet and the
 income statement — the core of the annual financial statements — from
 Счетоводство Плюс's exports (the analytic trial balance with a sheet per month,
 the journal, optionally the general ledger), with a skill for each output:
@@ -268,6 +282,11 @@ the journal, optionally the general ledger), with a skill for each output:
 goes to (drop-downs, formulas, checks), read back as the client's rules;
 `razgavaem-otchet` an offline HTML report that opens every line down to the
 accounts, partners, entries and documents. Full НСС forms only for now.
+Four separate reports, each its own skill and built only when asked for by
+name, are Excel workbooks with live formulas: the cash-flow statement by the
+direct method (`parichni-potoci`), the statement of changes in equity
+(`sobstven-kapital`), the non-current assets schedule (`dalgotraini-aktivi`)
+and the economic ratios (`pokazateli`).
 The statements are coloured by side and level (assets and income green,
 liabilities and expenses red), in the forms and in the HTML report.
 Every report is recorded in the client's history, and

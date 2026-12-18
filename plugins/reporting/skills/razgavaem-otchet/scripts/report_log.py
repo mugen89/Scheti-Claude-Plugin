@@ -73,7 +73,9 @@ TYPES = ("грешка", "решение", "предложение", "добре
 SCOPES = ("отчет", "клиент", "всички")
 EIK = re.compile(r"\d{9}|\d{10}|\d{13}")
 NO_CHANGES = "Няма промени спрямо правилата."          # workbook.describe_changes, when nothing changed
-OUTPUT_WORDS = {"forms": "Отчети", "mapping": "Съпоставяне", "explorer": "Разгъваем отчет"}
+OUTPUT_WORDS = {"forms": "Отчети", "mapping": "Съпоставяне", "explorer": "Разгъваем отчет",
+                "cashflow": "Парични потоци", "equity": "Собствен капитал", "fixed-assets": "Дълготрайни активи",
+                "ratios": "Показатели"}
 
 
 # ----------------------------------------------------------------------------- where
@@ -181,6 +183,11 @@ def _partners(model):
     for rule in (model.get("client") or {}).get("balance_rules") or []:
         if rule.get("analytic"):
             names.add(str(rule["analytic"]).strip())
+    for _, e in model.get("entries") or []:                 # the хронология's partners (the separate reports name them)
+        for name in [e.get("partner")] + [l.get("sub_name") for l in e.get("lines") or []]:
+            name = str(name or "").strip()
+            if name:
+                names.add(name)
     return names
 
 
@@ -210,13 +217,25 @@ def report_entry(model, outputs, out_folder=None):
         totals.update({"приходи": str(v.get("П-общо", 0)), "разходи": str(v.get("Р-общо", 0)),
                        "резултат": str(v["result"])})
     client = model["client"]
-    return {"event": "отчет", "firm": model["firm"], "start": _iso(model["start"]), "to": _iso(model["end"]),
-            "files": {k: v for k, v in model["files"].items() if v}, "outputs": list(outputs),
-            "out": os.path.abspath(out_folder) if out_folder else "",
-            "totals": totals, "checks": {"ok": ok, "bad": len(bad), "info": len(info)}, "bad": bad, "info": info,
-            "rules": {"balance": len(client["balance_rules"]), "income": len(client["income_rules"]),
-                      "dates": sorted(client["dates"])},
-            "names": named(model, bad + info)}
+    reports = {}
+    for kind, r in (model.get("reports") or {}).items():         # the separate reports (ОПП, ОСК, ДА, показатели)
+        reports[kind] = {"headline": list(r["headline"]), "ok": sum(1 for c in r["checks"] if c["ok"]),
+                         "bad": [f"[{c['group']}] {c['text']}" for c in r["checks"] if c["ok"] is False],
+                         "info": [f"[{c['group']}] {c['text']}" for c in r["checks"] if c["ok"] is None]}
+    texts = bad + info + [t for r in reports.values() for t in r["headline"] + r["bad"] + r["info"]]
+    entry = {"event": "отчет", "firm": model["firm"], "start": _iso(model["start"]), "to": _iso(model["end"]),
+             "files": {k: v for k, v in model["files"].items() if v}, "outputs": list(outputs),
+             "out": os.path.abspath(out_folder) if out_folder else "",
+             "totals": totals, "checks": {"ok": ok, "bad": len(bad), "info": len(info)}, "bad": bad, "info": info,
+             "rules": {"balance": len(client["balance_rules"]), "income": len(client["income_rules"]),
+                       "dates": sorted(client["dates"])},
+             "names": named(model, texts)}
+    if reports:
+        entry["reports"] = reports
+    for key in ("cash_flow_rules", "equity_rules"):
+        if client.get(key):
+            entry["rules"][key.replace("_rules", "")] = len(client[key])
+    return entry
 
 
 def readback_entry(model, workbook, described, saved):
@@ -526,6 +545,10 @@ def _details(h):
             parts.append("за оправяне:\n" + "\n".join(f"- {t}" for t in h["bad"]))
         if h.get("info"):
             parts.append("за сведение:\n" + "\n".join(f"- {t}" for t in h["info"]))
+        for kind, r in (h.get("reports") or {}).items():
+            parts.append(f"{OUTPUT_WORDS.get(kind, kind)}:\n" + "\n".join(f"- {t}" for t in r.get("headline") or [])
+                         + "".join(f"\n- ✗ {t}" for t in r.get("bad") or [])
+                         + "".join(f"\n- ? {t}" for t in r.get("info") or []))
         return "\n".join(parts)
     if h.get("event") in ("съпоставяне", "правила"):
         parts = []

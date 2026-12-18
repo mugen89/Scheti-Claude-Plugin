@@ -33,12 +33,18 @@ The full set under the НСС (СС 1 т. 2):
 The minimum for every company is the баланс, the ОПР and the приложение (ЗСч
 чл. 29 ал. 1). §4 gives the exceptions.
 
-The plugin builds the баланс and the ОПР first. Later:
-- the ОСК, from groups 10–12;
-- the ОПП, which under the НСС uses only the direct method. It needs the
-  correspondences of 50x from the главна книга;
-- the приложение;
-- the доклад за дейността.
+The plugin builds the баланс and the ОПР (the skill `otcheti`). Each of these
+is a separate report, built only when it is asked for, with its own skill:
+- the ОСК, from the movements of groups 10–12 (`equity.md`, `sobstven-kapital`);
+- the ОПП, by the direct method, which is the only one the НСС allows, from the
+  хронология's correspondences of the cash accounts (`cash-flow.md`,
+  `parichni-potoci`);
+- the справка за дълготрайните активи of the НСИ report (`fixed-assets.md`,
+  `dalgotraini-aktivi`);
+- the economic ratios, an analysis that is not filed (`ratios.md`,
+  `pokazateli`).
+
+Not yet: the приложение and the доклад за дейността.
 
 The ГФО is drawn up at 31 December, for the calendar year (ЗСч чл. 27 т. 1).
 A company founded during the year covers the period from its founding and has

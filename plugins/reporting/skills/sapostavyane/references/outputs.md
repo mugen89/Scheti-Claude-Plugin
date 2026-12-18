@@ -1,8 +1,9 @@
-# The three outputs, the client's file and its history
+# The outputs, the client's file and its history
 
-`scripts/report.py` writes three files for a client and a date, from the same
-model. Every figure comes from the books and the client's file; nothing is
-typed. The files hold the client's books: they stay in the accountant's folder.
+`scripts/report.py` writes three main files for a client and a date, from the
+same model, and four separate reports when they are asked for (§7). Every
+figure comes from the books and the client's file; nothing is typed. The files
+hold the client's books: they stay in the accountant's folder.
 
 ## Contents
 1. „Отчети … .xlsx“ — the forms
@@ -11,6 +12,7 @@ typed. The files hold the client's books: they stay in the accountant's folder.
 4. The client's file (reporting.json)
 5. Reading the workbook back
 6. The client's history and the feedback
+7. The separate reports
 
 ## 1. „Отчети … .xlsx“ — the forms
 
@@ -117,6 +119,15 @@ made on the first `--save`.
   `allocations` (a part of an account on another line), `over1` (the part of a
   liability due after one year), and for the end of the year before, `opr`:
   last year's ОПР (in leva with `opr_currency` BGN: converted line by line).
+- For the separate reports (§7):
+  - `cash_flow_rules` and `dates.<date>.cash_flow_parts` place payments and
+    receipts on the ОПП's lines, and `dates.<end of last year>.cash_flow`
+    (with `cash_flow_currency`) is last year's ОПП (`cash-flow.md` §8);
+  - `equity_rules` place the movements of the equity accounts on the ОСК's
+    rows (`equity.md` §6).
+
+  The справка за ДА and the ratios follow the balance rules and last year's
+  ОПР.
 
 ## 5. Reading the workbook back
 
@@ -139,7 +150,7 @@ python report.py <files> --clients <scheti-clients> --eik <ЕИК> --read-back "
 
 | event | what it keeps |
 |---|---|
-| отчет | the date, the exports' names, the outputs, the totals (актив, пасив, приходи, разходи, резултат), the checks (✓, ✗, ?) with the texts of ✗ and ?, how many rules the client has |
+| отчет | the date, the exports' names, the outputs, the totals (актив, пасив, приходи, разходи, резултат), the checks (✓, ✗, ?) with the texts of ✗ and ?, how many rules the client has; for a separate report also its summary line and its own checks |
 | съпоставяне | a workbook read back: the changes and the „!“ lines |
 | правила | the same, saved as the client's rules |
 | не е прочетено | the exports' names and the input error |
@@ -151,3 +162,28 @@ out. The accountants' feedback and decisions are
 `scheti-clients/_feedback/reporting-feedback.jsonl` (R-0001 …), apart from the
 import plugin's. `report_log.py` lists both and exports them for the developer
 (the skill `obratna-vrazka-otcheti`).
+
+## 7. The separate reports
+
+Each is a workbook with live formulas, built only when `--only` names it:
+
+| `--only` | file | what | reference |
+|---|---|---|---|
+| `cashflow` | „Парични потоци … .xlsx“ | the ОПП by the direct method | `cash-flow.md` |
+| `equity` | „Собствен капитал … .xlsx“ | the ОСК | `equity.md` |
+| `fixed-assets` | „Дълготрайни активи … .xlsx“ | the справка за дълготрайните активи | `fixed-assets.md` |
+| `ratios` | „Показатели … .xlsx“ | the economic ratios | `ratios.md` |
+
+They share a pattern:
+- the form in thousands, as filed: every thousand is
+  `ROUND(the cent sheet's cell/1000, 0)`, with its largest-remainder
+  correction written into the formula;
+- the same form to the cent: SUMIFS over a sheet of movements whose yellow
+  cells are drop-downs, so a changed line or row recalculates both forms.
+  Orange marks a change from the plugin's choice;
+- the баланс's and the ОПР's lines as a source sheet;
+- „Контроли“: formulas that must show ✓, then the remarks of the build;
+- „Указания“: how to read and change it.
+
+A change made in a workbook stays there. Tell Claude to make it the client's
+rule.

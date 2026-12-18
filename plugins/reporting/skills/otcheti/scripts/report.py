@@ -3,6 +3,7 @@
 
     python report.py ОВ.XLS Хронология.XLS [Хронология_2.XLS …] [ГК.XLS] --out ПАПКА
                      [--clients scheti-clients --eik 123456786] [--to 2026-09-30] [--only forms,mapping,explorer] [--json]
+    python report.py … --only cashflow | equity | fixed-assets | ratios      one of the separate reports
     python report.py ОВ.XLS Хронология.XLS --clients scheti-clients --eik 123456786 --read-back Съпоставяне.xlsx [--save]
     (--client reporting.json names the client's file directly, as before)
 
@@ -15,6 +16,11 @@ The outputs (reporting/references/outputs.md):
             as formulas over those choices, the checks as formulas;
   explorer  „Разгъваем отчет … .html“ — one page that opens offline: every line opens to its accounts, an
             account to its partners and months, down to the entries and the documents.
+The separate reports, each only when --only names it (each a workbook with live formulas):
+  cashflow      „Парични потоци … .xlsx“ — the ОПП by the direct method (cashflow.py);
+  equity        „Собствен капитал … .xlsx“ — the ОСК (equity.py);
+  fixed-assets  „Дълготрайни активи … .xlsx“ — the справка for the non-current assets (fixed_assets.py);
+  ratios        „Показатели … .xlsx“ — the economic ratios (ratios.py).
 
 The client's own choices are one file (reporting.json, in the client's folder): rules that win over the
 typical ones, where the ведомост's opening difference goes, and per balance date the amounts no export
@@ -50,7 +56,10 @@ import scheti_engine as E  # noqa: E402
 ZERO = Decimal(0)
 RATE = Decimal("1.95583")              # лева for one euro (ЗВЕРБ)
 CENT = Decimal("0.01")
-OUTPUTS = ("forms", "mapping", "explorer")
+OUTPUTS = ("forms", "mapping", "explorer")                            # built when --only is left out
+EXTRA = ("cashflow", "equity", "fixed-assets", "ratios")              # only when --only names them
+MODULES = {"forms": "forms", "mapping": "workbook", "explorer": "explorer", "cashflow": "cashflow",
+           "equity": "equity", "fixed-assets": "fixed_assets", "ratios": "ratios"}
 
 
 # ----------------------------------------------------------------------------- the client's file
@@ -76,7 +85,9 @@ def load_client(path=None, data=None):
     out = {"file": path, "firm": raw.get("firm", ""), "eik": str(raw.get("eik", "") or ""),
            "compiler": raw.get("compiler", ""), "manager": raw.get("manager", ""),
            "difference_line": raw.get("difference_line") or None, "balance_rules": [], "income_rules": [],
-           "dates": {}}
+           "cash_flow_rules": [], "equity_rules": [], "dates": {}}
+    extra = _extra_codes() if any(raw.get(k) for k in ("cash_flow_rules", "equity_rules")) or any(
+        d.get("cash_flow") or d.get("cash_flow_parts") for d in (raw.get("dates") or {}).values()) else None
     if out["difference_line"] and out["difference_line"] not in sheet:
         raise E.InputError(f"difference_line „{out['difference_line']}“ не е ред от баланса")
     for r in raw.get("balance_rules", []):
@@ -95,9 +106,39 @@ def load_client(path=None, data=None):
         if rule["target"] not in ("—", ST.CHANGE) and rule["target"] not in statement:
             raise E.InputError(f"правило за {rule['account']}/{rule['counter']}: „{rule['target']}“ не е ред от ОПР")
         out["income_rules"].append(rule)
+    for r in raw.get("cash_flow_rules", []):
+        rule = {"account": str(r["account"]).strip(), "partner": r.get("partner", ""),
+                "direction": r.get("direction") or "±", "line": r["line"], "note": r.get("note", "")}
+        if rule["line"] not in extra["cash_flow"]:
+            raise E.InputError(f"правило за ОПП за {rule['account']}: „{rule['line']}“ не е ред от ОПП")
+        if rule["direction"] not in ("±", "постъпление", "плащане"):
+            raise E.InputError(f"правило за ОПП за {rule['account']}: посока „{rule['direction']}“ "
+                               "(постъпление, плащане или ±)")
+        out["cash_flow_rules"].append(rule)
+    for r in raw.get("equity_rules", []):
+        rule = {"account": str(r["account"]).strip(), "counter": str(r.get("counter", "") or "").strip(),
+                "side": r.get("side") or "±", "row": str(r["row"]), "note": r.get("note", "")}
+        if rule["row"] not in extra["equity"]:
+            raise E.InputError(f"правило за ОСК за {rule['account']}: „{rule['row']}“ не е ред от ОСК")
+        if rule["side"] not in ("Дт", "Кт", "±"):
+            raise E.InputError(f"правило за ОСК за {rule['account']}: страна „{rule['side']}“ (Дт, Кт или ±)")
+        out["equity_rules"].append(rule)
     for day, d in (raw.get("dates") or {}).items():
         entry = {"allocations": [], "over1": {}, "opr": {}, "opr_note": d.get("opr_note", ""),
-                 "opr_currency": d.get("opr_currency", "EUR")}
+                 "opr_currency": d.get("opr_currency", "EUR"), "cash_flow_parts": [], "cash_flow": {},
+                 "cash_flow_currency": d.get("cash_flow_currency", "EUR")}
+        for p in d.get("cash_flow_parts") or []:
+            if p.get("line") not in extra["cash_flow"]:
+                raise E.InputError(f"ОПП на {day}: „{p.get('line')}“ не е ред от ОПП")
+            entry["cash_flow_parts"].append({"account": str(p["account"]).strip(), "partner": p.get("partner", ""),
+                                             "direction": p.get("direction") or "±", "line": p["line"],
+                                             "amount": _dec(p["amount"], f"ОПП на {day}, {p['account']}"),
+                                             "note": p.get("note", "")})
+        for line, v in (d.get("cash_flow") or {}).items():
+            if line not in extra["cash_flow"]:
+                raise E.InputError(f"ОПП на {day}: „{line}“ не е ред от ОПП")
+            v = v if isinstance(v, dict) else {}
+            entry["cash_flow"][line] = {k: _dec(v.get(k) or 0, f"ОПП на {day}, {line}") for k in ("in", "out")}
         for a in d.get("allocations", []):
             account, target, amount = (a["account"], a["target"], a["amount"]) if isinstance(a, dict) else a
             if target not in sheet:
@@ -115,6 +156,15 @@ def load_client(path=None, data=None):
     return out
 
 
+def _extra_codes():
+    """The lines of the ОПП and the rows of the ОСК a client's rule may name: the ОСК's rows a movement may take
+    (not the balances, the result or the sums), or „—“ — not a movement."""
+    d = ST._data_dir()
+    return {"cash_flow": {r["code"] for r in ST.read_csv(os.path.join(d, "cash-flow.csv")) if r["kind"] == "line"},
+            "equity": {r["code"] for r in ST.read_csv(os.path.join(d, "equity.csv"))
+                       if r["kind"] == "row" and not r["source"]} | {"—"}}
+
+
 def save_client(path, client):
     """Writes the client's file back (rules, dates), amounts as text."""
     def plain(rule, keys):
@@ -125,13 +175,24 @@ def save_client(path, client):
                              for r in client["balance_rules"]],
            "income_rules": [plain(r, ("account", "counter", "direction", "target", "check", "note"))
                             for r in client["income_rules"]],
+           "cash_flow_rules": [plain(r, ("account", "partner", "direction", "line", "note"))
+                               for r in client.get("cash_flow_rules") or []],
+           "equity_rules": [plain(r, ("account", "counter", "side", "row", "note"))
+                            for r in client.get("equity_rules") or []],
            "dates": {}}
+    for key in ("cash_flow_rules", "equity_rules"):
+        if not raw[key]:
+            del raw[key]
     for day, d in sorted(client["dates"].items()):
         raw["dates"][day] = {k: v for k, v in {
             "allocations": [{"account": a, "target": t, "amount": str(x)} for a, t, x in d["allocations"]],
             "over1": {k: str(v) for k, v in d["over1"].items()},
             "opr": {k: str(v) for k, v in d["opr"].items()},
-            "opr_note": d.get("opr_note", ""), "opr_currency": d.get("opr_currency", "")}.items() if v}
+            "opr_note": d.get("opr_note", ""), "opr_currency": d.get("opr_currency", ""),
+            "cash_flow_parts": [{k: str(v) if k == "amount" else v for k, v in p.items() if v}
+                                for p in d.get("cash_flow_parts") or []],
+            "cash_flow": {k: {x: str(y) for x, y in v.items()} for k, v in (d.get("cash_flow") or {}).items()},
+            "cash_flow_currency": d.get("cash_flow_currency", "") if d.get("cash_flow") else ""}.items() if v}
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)      # the client's folder, on the first save
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -422,19 +483,20 @@ def output_names(model):
     firm = _safe(model["firm"])
     day = _iso(model["end"])
     return {"forms": f"Отчети {firm} {day}.xlsx", "mapping": f"Съпоставяне {firm} {day}.xlsx",
-            "explorer": f"Разгъваем отчет {firm} {day}.html"}
+            "explorer": f"Разгъваем отчет {firm} {day}.html", "cashflow": f"Парични потоци {firm} {day}.xlsx",
+            "equity": f"Собствен капитал {firm} {day}.xlsx", "fixed-assets": f"Дълготрайни активи {firm} {day}.xlsx",
+            "ratios": f"Показатели {firm} {day}.xlsx"}
 
 
 def write_outputs(model, folder, which=OUTPUTS):
     import importlib
     os.makedirs(folder, exist_ok=True)
     names = output_names(model)
-    modules = {"forms": "forms", "mapping": "workbook", "explorer": "explorer"}
     done = {}
     for kind in which:
         path = os.path.join(folder, names[kind])
         try:
-            importlib.import_module(modules[kind]).write(model, path)
+            importlib.import_module(MODULES[kind]).write(model, path)
         except PermissionError:
             raise E.InputError(f"{names[kind]} е отворен (Excel?) — затворете го и пуснете отново")
         done[kind] = path
@@ -476,6 +538,13 @@ def summary(model, done=None):
         lines.append(f"  ! [{c['group']}] {c['text']}")
     for c in info:
         lines.append(f"  ? [{c['group']}] {c['text']}")
+    for kind, rep in (model.get("reports") or {}).items():
+        lines += rep["headline"]
+        bad_r = [c for c in rep["checks"] if c["ok"] is False]
+        info_r = [c for c in rep["checks"] if c["ok"] is None]
+        lines.append(f"Контроли на {kind}: {sum(1 for c in rep['checks'] if c['ok'])} наред, {len(bad_r)} за оправяне, "
+                     f"{len(info_r)} за сведение")
+        lines += [f"  ! [{c['group']}] {c['text']}" for c in bad_r] + [f"  ? [{c['group']}] {c['text']}" for c in info_r]
     for kind, path in (done or {}).items():
         lines.append(f"{kind}: {path}")
     return "\n".join(lines)
@@ -489,7 +558,8 @@ def main(argv=None):
     ap.add_argument("--client", help="the client's file (reporting.json)")
     ap.add_argument("--to", help="the report's date: the end of a month in the ведомост (YYYY-MM-DD)")
     ap.add_argument("--out", help="where to write the outputs (a folder)")
-    ap.add_argument("--only", help="forms, mapping, explorer (comma-separated); all by default")
+    ap.add_argument("--only", help="forms, mapping, explorer (comma-separated; the three by default), or a separate "
+                    "report: cashflow, equity, fixed-assets, ratios")
     ap.add_argument("--read-back", help="a Съпоставяне workbook the accountant changed")
     ap.add_argument("--save", action="store_true", help="with --read-back: write the changes into the client's file")
     ap.add_argument("--clients", help="the scheti-clients folder: with --eik the client's file is "
@@ -554,8 +624,8 @@ def run(a, root, eik, new_client):
         return 0
     which = OUTPUTS if not a.only else tuple(x.strip() for x in a.only.split(",") if x.strip())
     for w in which:
-        if w not in OUTPUTS:
-            raise E.InputError(f"--only: „{w}“ (forms, mapping, explorer)")
+        if w not in OUTPUTS + EXTRA:
+            raise E.InputError(f"--only: „{w}“ (forms, mapping, explorer; cashflow, equity, fixed-assets, ratios)")
     done = write_outputs(model, a.out, which) if a.out else {}
     history = LOG.record(root, eik, LOG.report_entry(model, done, a.out)) if root else None
     if a.json:
