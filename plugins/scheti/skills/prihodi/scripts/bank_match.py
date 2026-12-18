@@ -31,6 +31,13 @@ a payment never takes an item another one names; then payments known by their wo
 (salaries, dividends, own accounts, cash); then the partner, known by IBAN or name or
 named in the basis, with the month, the date or the items that make the amount; last,
 what is left of a payment after its invoices, and what nothing explains.
+
+A bank account in a currency (pounds; bank.py, bank_fx.py): the operations are in that currency, and so are
+the items of the partners kept in quantities (4112) — compared in pounds. An item kept in euro only (4111, a
+supplier booked in euro) is compared at the operation's rate: the bank's own, when it gives the amount in euro,
+else the day's (op["rate"]); its few per cent off are the rate, not a part of it. Euro values and the 624 / 724
+of each статия are bank_fx.py's. Currency sold or bought (УниКредит's „Deal Rate“) is booked with the
+statement of the currency account only.
 """
 from __future__ import annotations
 
@@ -52,6 +59,7 @@ import reports as R  # noqa: E402
 import scheti_engine as E  # noqa: E402
 
 ZERO = Decimal(0)
+CENT = Decimal("0.01")
 SURE, LIKELY, UNSURE, ABSENT, WAIT, ASK = "сигурно", "вероятно", "несигурно", "няма документ", "чака справка", "трябва информация"
 STATUSES = (SURE, LIKELY, UNSURE, ABSENT, WAIT, ASK)
 NEW_ITEM = "$"                           # the program opens an item and names it after the document
@@ -66,6 +74,7 @@ _TOLD = {NEW: ("не е в справката", "не са в справката
          NEVER: ("не е осчетоводена — няма я и в хронологията", "не са осчетоводени — няма ги и в хронологията"),
          OLD: ("не е сред отворените партиди (вече закрита?)", "не са сред отворените партиди (вече закрити?)"),
          UNREAD: ("не е проверена — няма справка", "не са проверени — няма справка")}
+_EXCHANGE = re.compile(r"FXS-FX|DEAL RATE|ПОКУПКО-ПРОДАЖБА НА ВАЛУТА|ПОКУПКА НА ВАЛУТА|ПРОДАЖБА НА ВАЛУТА")
 _FOREIGN = re.compile(r"\d\s?(USD|GBP|CHF|RON|TRY|PLN|CZK|HUF|SEK|NOK|DKK|JPY|CNY|CAD|AUD|AED|UAH|RSD|MKD)\b")
 
 # The operation for an account, when the client's journal does not say (codes: operations.CODES).
@@ -315,13 +324,20 @@ def payer(op):
 
 class Item:
     """One open item. `left` is what is still due on it — by a client, to a supplier; under 0 for a
-    credit note or an overpayment."""
-    __slots__ = ("account", "sub", "name", "code", "number", "date", "what", "left", "numbers", "by")
+    credit note or an overpayment. For a bank account in a currency (`currency`) an item kept in quantities
+    is due in that currency: `left` is its quantity; `value` and `qty` are what the report had — euro and
+    quantity, due the same way (qty None: an item in euro only) — `price` the program's, euro for one."""
+    __slots__ = ("account", "sub", "name", "code", "number", "date", "what", "left", "numbers", "by", "qty", "value",
+                 "price")
 
-    def __init__(self, account, sub, name, it):
+    def __init__(self, account, sub, name, it, currency=False):
         self.account, self.sub, self.name, self.code = account, sub, name, it["item"]
         self.number, self.date, self.what, self.by = it["number"], it["date"], it["what"], None
-        self.left = it["balance"] if account.startswith("41") else -it["balance"]
+        due = 1 if account.startswith("41") else -1
+        self.value = it["balance"] * due
+        self.qty = it["qty"] * due if it.get("qty") is not None else None
+        self.price = it.get("price")
+        self.left = self.qty if currency and self.qty is not None else self.value
         self.numbers = {R.bare(d["number"]) for d in it["documents"]
                         if d["number"] and not re.match(r"банково|касов|приходен|разходен", d["what"], re.I)}
 
@@ -341,18 +357,22 @@ class Books:
     """The client's reports, ready to ask: whose is an IBAN or a name, which item has a number,
     how such payments were booked before."""
 
-    def __init__(self, loaded=(), ibans=None, bank_account="", chart=None):
+    def __init__(self, loaded=(), ibans=None, bank_account="", chart=None, currency=False):
         self.items, self.ends, self.names, self.vat = [], {}, {}, {}
         self.accounts, self.subs, self.journal, self.usage = {}, {}, None, {}
         self.bank, self.transfers = bank_account, []               # booked transfers between own accounts
         self.rules = []                                            # the client's rules that name a partner (match)
         self.ibans = ibans if ibans is not None else {}
+        self.currency = currency
+        self.quantitative = set()                                  # (account, sub) kept in a currency (in quantities)
         for rep in loaded:
             if rep["kind"] == "items":
                 self.ends[rep["account"]] = rep["end"]
                 for s in rep["subs"].values():
                     self._name(rep["account"], s["code"], s["name"])
-                    self.items += [Item(rep["account"], s["code"], s["name"], it) for it in s["items"]]
+                    if s.get("quantity"):
+                        self.quantitative.add((rep["account"], s["code"]))
+                    self.items += [Item(rep["account"], s["code"], s["name"], it, currency) for it in s["items"]]
             elif rep["kind"] == "numbers":
                 for n in rep["numbers"]:
                     self._name(n["account"], n["sub"], n["sub_name"], n["partner"])
@@ -428,7 +448,7 @@ class Books:
                         key = (l["account"], l["sub"], l["item"])
                         if e["type"] in ("1", "2", "3"):
                             opened.setdefault((l["account"], R.bare(e["number"])), key)
-                        elif e["type"] == "200":
+                        elif e["type"] in E.BANK_DOC_TYPES:
                             paid[key] = e["number"]
             self._closed = opened, paid
         return self._closed
@@ -571,14 +591,24 @@ def _operation_code(name):
 # ----------------------------------------------------------------------------- items and amounts
 def _due(op, it):
     """What an operation may take from an item: money in closes what a client owes or a supplier
-    gives back, money out what we owe a supplier or give back to a client."""
-    return it.left if it.account.startswith("41") == op["incoming"] else -it.left
+    gives back, money out what we owe a supplier or give back to a client. In the operation's currency: an
+    item in euro paid from an account in a currency is converted at the operation's rate."""
+    left = (it.left * op["rate"]).quantize(CENT) if op.get("rate") and it.qty is None else it.left
+    return left if it.account.startswith("41") == op["incoming"] else -left
 
 
 def _take(op, line, back=False):
     it = line.get("of")
     if it is not None:
         amount = line["amount"] if it.account.startswith("41") == op["incoming"] else -line["amount"]
+        if op.get("rate") and it.qty is None:                      # an item in euro, from an account in a currency
+            if back:
+                amount = line.pop("taken", amount)
+            else:                                                  # within the rate's few per cent: the whole of it
+                whole = (it.left * op["rate"]).quantize(CENT)
+                amount = it.left if amount == whole or whole and amount * whole > 0 and abs(amount - whole) <= abs(whole) * RATE_SLIP \
+                    else (amount / op["rate"]).quantize(CENT)
+                line["taken"] = amount
         it.left += amount if back else -amount
         it.by = None if back else op["n"]
 
@@ -827,6 +857,10 @@ class _Match:
         if total == amount:
             return self.post(op, LIKELY if stranger or gone else SURE, f"{why}, сумата съвпада{who}",
                              [_line(op, it) for it in items], gone=gone)
+        if op.get("rate") and all(it.qty is None for it in items) and abs(total - amount) <= amount * RATE_SLIP:
+            return self.post(op, LIKELY if stranger or gone else SURE,     # in euro, paid in the currency: the rate's few per cent
+                             f"{why}, във валута сумата е {E.money(total)} — разликата е от курса", [_line(op, it) for it in items],
+                             gone=gone)
         if len(items) == 1 and amount < total and re.search(r"частичн|част от", op["basis"], re.I):
             return self.post(op, SURE, f"частично плащане по {_listed(items)}{who}", [_line(op, items[0], amount)], gone=gone)
         if not final:
@@ -859,6 +893,8 @@ class _Match:
     def kind(self, op):
         text = " ".join((op["basis"], op["kind"])).upper()
         own = {re.sub(r"\s", "", k).upper(): R.code(v) for k, v in (self.set.get("own_ibans") or {}).items()}
+        if op.get("deal_rate") or _EXCHANGE.search(text):
+            return self.exchange(op, own)
         if op["iban"] and op["iban"] in own:
             return self.transfer(op, own[op["iban"]])
         if op["incoming"]:
@@ -882,6 +918,28 @@ class _Match:
         if mine >= max(1, partner) and not documents_in(op["basis"]):       # a firm of the same group pays invoices
             return self.transfer(op, self.other, known=False)
         return False
+
+    def exchange(self, op, own):
+        """Currency bought or sold between the firm's own accounts: booked with the statement of the account in
+        the currency only — it has the quantity and the deal's rate (bank_fx.py) — skipped with the one in euro.
+        The other account: the client's setting (bank.exchange), else its only other bank account."""
+        given = self.set.get("exchange") or {}
+        others = sorted(set(own.values()) - {""}) or self.books.other_banks()
+        account = R.code(given.get("account") if isinstance(given, dict) else given) or (others[0] if len(others) == 1 else "")
+        sub = R.code(given.get("sub")) if isinstance(given, dict) else ""
+        here = bool(op.get("rate"))                                # this statement is of the account in a currency
+        line = [{"account": account, "sub": sub, "item": "", "amount": op["amount"], "exchange": True}]
+        rate = f", курс по сделката {op['deal_rate'].normalize():f}" if op.get("deal_rate") else ""
+        why = (f"{'продажба' if not op['incoming'] else 'покупка'} на валута{rate} — " +
+               (f"срещу {account or 'другата сметка'}, записва се тук" if here else
+                "записва се с извлечението на валутната сметка, тук се пропуска"))
+        operation = (given.get("operation") if isinstance(given, dict) else "") or "802"
+        if here and not account:
+            return self.post(op, ASK, why, line, "по коя сметка 503… е еврото от сделката?", operation)
+        if here and not op.get("deal_rate"):
+            return self.post(op, ASK, why, line, f"курсът на сделката не личи от извлечението — колко евро влязоха в {account} "
+                             "(или излязоха от нея)?", operation)
+        return self.post(op, SURE, why, line, operation=operation, skip=not here)
 
     def transfer(self, op, account, known=True):
         """Between the firm's own accounts: the bank shows it in both statements, the books have it once. Already
@@ -953,8 +1011,9 @@ class _Match:
             return LIKELY, ("една отворена фактура е точно за тази сума" if len(same) == 1 else
                             f"{len(same)} отворени фактури са за тази сума — взета е "
                             + ("най-близката по дата" if op.get("card") else "най-старата")), same[:1]
-        if _FOREIGN.search(f"{text} {op['kind']}"):
-            near = [it for it in items if _due(op, it) > 0 and abs(_due(op, it) - amount) <= amount * RATE_SLIP]
+        if _FOREIGN.search(f"{text} {op['kind']}") or op.get("rate"):
+            pool = [it for it in items if it.qty is None] if op.get("rate") else items   # in pounds the pounds are exact
+            near = [it for it in pool if _due(op, it) > 0 and abs(_due(op, it) - amount) <= amount * RATE_SLIP]
             if near:
                 best = min(near, key=lambda it: abs(_due(op, it) - amount))
                 return LIKELY, f"плащане във валута, {best.label()} е за {E.money(_due(op, best))} — разликата е валутна", [best]
@@ -988,7 +1047,8 @@ class _Match:
             lines = [_line(op, it) for it in some]
         elif "валутна" in why:                                     # the item closes whole; a loss goes to 624, a gain to 724
             account = "624" if (diff > 0) != op["incoming"] else "724"
-            lines = [_line(op, some[0]), {"account": self.books.account_like(op["incoming"], account), "sub": "", "item": "", "amount": diff}]
+            lines = [_line(op, some[0])] + ([] if op.get("rate") else       # in a currency: bank_fx.py's
+                                            [{"account": self.books.account_like(op["incoming"], account), "sub": "", "item": "", "amount": diff}])
         else:
             lines = [_line(op, some[0], op["amount"])]
         question = "" if status != UNSURE else f"{_listed(some)} ли закрива?{self.others(op, self.siblings(some[0]), some)}"
@@ -1145,7 +1205,10 @@ def match(ops, books, settings=None, answers=None):
     apply_answers(ops, postings, answers or {}, books)
     for p in postings:
         for l in p["lines"]:
+            l.pop("taken", None)
             it = l.pop("of", None)
+            if it is not None and books.currency:                  # what bank_fx.py values the line by
+                l["fx"] = {"key": (it.account, it.sub, it.code), "qty": it.qty, "value": it.value, "price": it.price}
             l["name"] = it.name if it else books.name_of(l["account"], l["sub"])
             l["number"], l["date"], l["left"] = (it.number, it.date, it.left) if it else ("", None, None)
     return postings
@@ -1199,8 +1262,10 @@ def _answered(op, a, books, where):
         raise E.InputError(f"{where}: всеки ред иска сметка (account) и сума (amount)")
     items = [it for it in books.items if (it.account, it.sub) == (account, sub)]
     it = next((i for i in items if i.code == item or R.bare(i.number) == R.bare(item)), None) if item else None
+    eur = E.to_decimal(a.get("eur"), f"{where}, сума в евро") if a.get("eur") not in (None, "") else None
     if it is not None or item or not items:
-        return [{"account": account, "sub": sub, "item": it.code if it else item, "amount": amount, "of": it}]
+        return [{"account": account, "sub": sub, "item": it.code if it else item, "amount": amount, "of": it,
+                 **({"eur": eur} if eur is not None else {})}]
     items = sorted((i for i in items if _due(op, i) > 0), key=_age)
     some, _only = combination(dict(op, amount=amount), items)
     lines, left = ([_line(op, i) for i in some], ZERO) if some else _spread(op, items, amount)

@@ -6,14 +6,16 @@
 Excel, CSV, TXT, експорти от други програми и от AI Accounting — във файл за
 импорт в **Счетоводство Плюс** (BMScety V3.0, Windows-1251): счетоводни
 статии, дневник продажби и дневник покупки, а от банковото извлечение —
-плащанията, които закриват фактурите. Към всеки файл има преглед в Excel. Плъгинът също проверява контрагенти, превалутира и помни клиентите.
+плащанията, които закриват фактурите, и мемориални ордери (вид 800) от таблица
+със статии. Към всеки файл има преглед в Excel. Плъгинът също проверява контрагенти, превалутира и помни клиентите.
 
 | умение | за какво |
 |--------|----------|
 | `prihodi` | продажби — издадени фактури, кредитни и дебитни известия, отчети за продажби |
 | `razhodi` | покупки — получени фактури, разходи, чуждестранни доставчици |
 | `protokoli` | протоколи за самоначисляване на ДДС (чл. 117 ЗДДС) |
-| `banka` | банково извлечение — всяко плащане закрива партидата на своята фактура |
+| `banka` | банково извлечение — всяко плащане закрива партидата на своята фактура; и сметка във валута |
+| `statii` | мемориален ордер (вид 800) от таблица със статии — производство, преоценки, корекции; процедурата на клиента остава в неговата папка |
 | `eik-check` | проверка на контрагентите във файл — ЕИК, ДДС номера, VIES → Excel с резултата |
 | `valuta` | превалутиране по курса на БНБ — една сума или цяла таблица → Excel |
 | `klienti` | клиентите, с които сме работили: файлове, сметки, сметкоплан |
@@ -63,7 +65,7 @@ Claude разглежда файла, предлага сметки и коло�
 
 Какво е новото във всяка версия: [CHANGELOG.md](CHANGELOG.md). Когато
 съобщавате за проблем, посочете версията — Claude я вижда в отчета за всеки
-направен файл („Плъгин scheti 0.3.0“).
+направен файл („Плъгин scheti 0.4.0“).
 
 ## Как се използва
 
@@ -161,7 +163,8 @@ MIT — вижте [LICENSE](LICENSE). Плъгинът се предостав�
 ## English
 
 A Claude plugin whose skills (`prihodi` sales, `razhodi` purchases,
-`protokoli` self-assessed VAT protocols, `banka` bank statements) turn a
+`protokoli` self-assessed VAT protocols, `banka` bank statements, `statii`
+memorial orders from a table of entries) turn a
 client's documents (Excel, CSV, TXT, other programs' exports, AI Accounting
 exports) into the import file of the Bulgarian accounting program Счетоводство
 Плюс (BMScety V3.0, Windows-1251), with the VAT sales and purchases diaries. A
@@ -174,6 +177,10 @@ More skills:
 - `valuta` converts amounts by БНБ's rates;
 - `klienti` recalls the clients worked with, by ЕИК, and keeps their chart of
   accounts;
+- `statii` checks a table of entries outside the VAT diaries (production, a
+  revaluation, corrections) against the client's reports and writes it as a
+  memorial order; a client's own monthly procedure stays in that client's
+  folder;
 - `obratna-vrazka` records the accountants' feedback and exports it;
 - `pomosht` lists the skills.
 

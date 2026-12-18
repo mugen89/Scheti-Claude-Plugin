@@ -318,6 +318,25 @@ amount beside each row. Single amounts: `lookup.py convert USD:1250.00:07.12.202
   the accountant asks, or when kik-info.com does not answer and the accountant
   agrees.
 
+**When the sites cannot be reached.** A request that gets no answer at all (no
+connection, the time ran out) is asked once more after 3 seconds; an answer,
+an error page too, is final. In Claude's own environment (Claude Desktop,
+claude.ai) the organization decides which sites the code may open: until
+kik-info.com and data-api.ecb.europa.eu are allowed (Organization settings →
+Capabilities → Code execution; new chats only), every request fails. Then:
+
+- **a table of rates** from the accountant: `--rates "<file>"` with `rate`,
+  `convert` and `bank.py`. One currency; a date and a rate per row — units of
+  the currency for one euro, as БНБ and the ECB publish it (a column with the
+  currency's code is allowed: rows of other currencies are left out). A day
+  without a row takes the last one before it, up to 14 days. Before it is used
+  the table is checked: a date twice with two rates, a row with no number or
+  two, a rate that jumps more than 3% from the one before it (a mistyped digit,
+  a rate the other way round) — each stops the work. Every answer names the
+  table and its row: these rates are the accountant's, not checked with the
+  ECB;
+- never a rate from memory or from a web search.
+
 **bnb.bg** itself is for a person to open:
 `https://www.bnb.bg/Statistics/StExternalSector/StExchangeRates/StERForeignCurrencies/index.htm`.
 Its protection answers automated requests with „This page can't be displayed

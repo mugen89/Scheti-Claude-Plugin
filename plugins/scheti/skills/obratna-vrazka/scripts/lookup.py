@@ -62,6 +62,8 @@ TIMEOUT = 25                                             # seconds per request
 # environment) must allow for the checks — said whenever a site cannot be reached.
 SITES_NEEDED = "kik-info.com и data-api.ecb.europa.eu (курсове), ec.europa.eu (VIES)"
 SITE_TIMEOUT = {"ecb": 60}      # the ECB's data API took 10–15 s on 2026-12-14, once more than 25
+RETRY_WAIT = 3                  # seconds before the one retry of a request that got no answer (2026-12-18: once 25 s
+                                # without one from kik-info.com, the next request 0.1 s later answered)
 
 
 def _utf8_stdout():
@@ -504,13 +506,20 @@ class Http:
         self._next = {}
 
     def request(self, site, url, body=None):
-        wait = self._next.get(site, 0) - self.clock()
-        if wait > 0:
-            self.sleep(wait)
-        try:
-            return self.transport(url, body, SITE_TIMEOUT.get(site, TIMEOUT))
-        finally:
-            self._next[site] = self.clock() + self.gap
+        """One request — asked once more after a pause when it gets no answer at all (no connection, the time ran
+        out); an answer, an error page too, is final."""
+        for attempt in range(2):
+            wait = self._next.get(site, 0) - self.clock()
+            if wait > 0:
+                self.sleep(wait)
+            try:
+                return self.transport(url, body, SITE_TIMEOUT.get(site, TIMEOUT))
+            except SourceError:
+                if attempt:
+                    raise
+                self._next[site] = self.clock() + RETRY_WAIT
+            finally:
+                self._next[site] = max(self._next.get(site, 0), self.clock() + self.gap)
 
     @staticmethod
     def _urllib(url, body, timeout=TIMEOUT):
@@ -1027,6 +1036,118 @@ class Rates:
         os.replace(tmp, self.cache_path)
 
 
+class TableRates:
+    """Rates the accountant gives in a table (П-17), for when kik-info.com and the ECB cannot be reached — in
+    Claude's environment until the organization allows them. One currency; each row a date and the rate: units of
+    the currency for one euro, as БНБ and the ECB publish it. A day without a row gets the last earlier one (a
+    weekend, a holiday — as БНБ's tables), never more than MAX_BACK days back. Answers like Rates, so that `rate`,
+    `convert` and the bank in a currency take it the same way.
+
+    The table is checked before it is used: a date given twice with two rates, a rate that is no number above zero,
+    one that differs by more than 3% from the one before it (a mistyped digit, a rate the other way round) — each
+    stops the work. The checks cannot tell a right rate from a wrong one that looks right: where it came from is said
+    in every answer, and the rates go into the review."""
+
+    source = "table"
+    JUMP = Decimal("0.03")
+
+    def __init__(self, path, code, today=None):
+        import tables
+        self.file, self.code, self.today = os.path.basename(path), code, today or _dt.date.today()
+        self.requests = self.ecb_requests = 0
+        self.rates, self.rows = {}, {}
+        try:
+            sheets = tables.load(path)
+        except tables.TableError as e:
+            raise E.InputError(f"{self.file}: {e}")
+        problems = []
+        for sh in sheets:
+            for i, row in enumerate(sh.rows, start=1):
+                cells = [v for v in row if v not in (None, "")]
+                day = next((d for d in map(_table_day, cells) if d), None)
+                if day is None:
+                    continue
+                codes = {c for v in cells if isinstance(v, str) for c in re.findall(r"\b[A-Z]{3}\b", v.upper())} - {"EUR"}
+                if codes and code not in codes:
+                    continue                                   # a row of another currency
+                numbers = [n for n in (_cell_amount(v) if not _table_day(v) else None for v in cells) if n is not None]
+                if len(numbers) != 1 or numbers[0] <= 0:
+                    problems.append(f"ред {i}: {E.fmt_date(day)} — " + ("няма курс" if not numbers else
+                                    "курсът не е число над нула" if len(numbers) == 1 else
+                                    f"повече от едно число ({', '.join(map(str, numbers))}) — кое е курсът?"))
+                    continue
+                if day in self.rates and self.rates[day] != numbers[0]:
+                    problems.append(f"ред {i}: {E.fmt_date(day)} е и на ред {self.rows[day]} с друг курс")
+                    continue
+                self.rates[day], self.rows[day] = numbers[0], i
+        if not self.rates and not problems:
+            problems.append(f"няма редове с дата и курс за {code}")
+        before = None
+        for day in sorted(self.rates):
+            if before and abs(self.rates[day] - self.rates[before]) > self.rates[before] * self.JUMP:
+                problems.append(f"{E.fmt_date(day)}: {self.rates[day]} е с над 3% различен от {self.rates[before]} "
+                                f"({E.fmt_date(before)}) — сбъркан курс или обратен (евро за единица вместо единици за евро)?")
+            before = day
+        low, high = PER_EURO_RANGE.get(code, (None, None))
+        wrong = [d for d, r in self.rates.items() if low is not None and not low <= r <= high]
+        if wrong:
+            problems.append(f"курсът на {code} за {E.fmt_date(wrong[0])} ({self.rates[wrong[0]]}) не е колко {code} за едно "
+                            "евро — обърнат ли е?")
+        if problems:
+            raise E.InputError(f"таблицата с курсове {self.file}: " + "; ".join(problems[:6])
+                               + (f" … и още {len(problems) - 6}" if len(problems) > 6 else ""))
+
+    def prepare(self, days):
+        pass
+
+    def in_force(self, day):
+        if day > self.today:
+            raise SourceError(f"{E.fmt_date(day)} е в бъдещето — курс още няма")
+        for back in range(MAX_BACK + 1):
+            d = day - _dt.timedelta(days=back)
+            if d in self.rates:
+                r = self.rates[d]
+                return Table(d, "EUR", {self.code: (self.code, Decimal(1), r, (1 / r).quantize(Decimal("0.000001")))})
+        raise SourceError(f"в таблицата {self.file} няма курс на {self.code} за {E.fmt_date(day)} "
+                          f"(нито за {MAX_BACK} дни преди това)")
+
+    def verify(self, table, code, day):
+        return {"ecb_check": "таблица", "notes": []}
+
+    def source_text(self, table):
+        return f"таблицата {self.file}, ред {self.rows[table.date]} (дадена от счетоводителя, не е сверена с ЕЦБ)"
+
+    def no_table_note(self, day, table_date):
+        return f"на {E.fmt_date(day)} в таблицата няма курс — ползва се последният преди това, от {E.fmt_date(table_date)}"
+
+    def requests_text(self):
+        return ""
+
+    def save(self):
+        pass
+
+
+def _table_day(v):
+    """A date in a cell of a rates table, or None — a number is a rate here, never an Excel date."""
+    if isinstance(v, (_dt.date, _dt.datetime)):
+        return v.date() if isinstance(v, _dt.datetime) else v
+    if not isinstance(v, str) or not re.search(r"\d{1,4}[./-]\d{1,2}[./-]\d{1,4}", v):
+        return None
+    try:
+        return E.to_date(v.strip(), "дата")
+    except E.InputError:
+        return None
+
+
+def rates_source(args, http=None, today=None, code=None):
+    """The rates of a command: the accountant's table (--rates), else the sites (--source)."""
+    if getattr(args, "rates", None):
+        if not code:
+            raise E.InputError("--rates: таблицата е за една валута — кажете коя")
+        return TableRates(args.rates, code, today)
+    return Rates(http or Http(), args.cache, today, source=args.source)
+
+
 def why_no_table(day, today):
     if day == today:
         return "днешната таблица още не е публикувана (БНБ я публикува около 17:00)"
@@ -1279,7 +1400,9 @@ def _rates_source_text(source):
 
 def cmd_convert(args, http=None, today=None):
     dst = currency_code(args.to)
-    rates = Rates(http or Http(), args.cache, today, source=args.source)
+    given = {currency_code(args.currency)} if getattr(args, "currency", None) else set()
+    given |= {currency_code(t.split(":")[0]) for t in args.items if ":" in t}
+    rates = rates_source(args, http, today, next(iter(given - {dst, "EUR", "BGN"}), None) if args.rates else None)
     sh, items = None, []
     if args.table:
         if not (args.amount_col and args.date_col and (args.currency_col or args.currency)):
@@ -1666,7 +1789,7 @@ def cmd_rate(args, http=None, today=None):
     code = {"ЛВ": "BGN", "ЛВ.": "BGN", "ЛЕВА": "BGN", "ЕВРО": "EUR", "€": "EUR"}.get(args.currency.upper(), args.currency.upper())
     if not re.fullmatch(r"[A-Z]{3}", code):
         raise E.InputError(f"„{args.currency}“ не е код на валута (три латински букви, например USD)")
-    rates = Rates(http or Http(), args.cache, today, source=args.source)
+    rates = rates_source(args, http, today, code)
     asked = [_day_amount(text) for text in args.days]
     if code not in ("EUR", "BGN"):
         rates.prepare([day for day, _ in asked])
@@ -1689,6 +1812,7 @@ def cmd_rate(args, http=None, today=None):
                 continue
             table = f" — таблица от {E.fmt_date(_dt.date.fromisoformat(r['table_date']))}" if r.get("table_date") else ""
             checked = ", сверен с ЕЦБ" if r.get("ecb_check") == "да" else ""
+            table = "" if rates.source == "table" else table
             print(f"OK  {day} {r['currency']}: {r['per_euro']} за 1 евро ({r['source']}{checked}{table})")
             if "amount" in r:
                 if args.from_eur:
@@ -1736,6 +1860,8 @@ def main(argv=None, http=None, today=None):
                        help="kik — таблиците на БНБ през kik-info.com, сверени с ЕЦБ (по подразбиране); "
                             "ecb — курсовете на ЕЦБ, само по искане на счетоводителя")
         p.add_argument("--cache", help="папка за запазените таблици (по-малко заявки)")
+        p.add_argument("--rates", help="таблица с курсовете (дата и курс — единици валута за 1 евро, от БНБ или ЕЦБ), "
+                                       "когато сайтовете не се отварят; за една валута")
 
     p = sub.add_parser("rate", help="курсът на БНБ, в сила на всеки ден, сверен с ЕЦБ; по избор — сума в евро")
     p.add_argument("currency", help="код на валутата: USD, GBP… (BGN — фиксиран курс)")

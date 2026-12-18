@@ -12,6 +12,9 @@
                which sub-account
   сметкоплан   the accounts with their sub-accounts
   статия       „Счетоводна статия“ — one document as the program booked it
+  обороти      „Аналитични обороти на сметка“ — the sub-accounts of one account,
+               with their quantities when it is kept in them
+  ведомост     „Оборотна ведомост“ — every account's balances and turnover
   IBAN-и       our own register: whose an IBAN is (the sheet „IBAN“ of the bank's
                workbook, bank.py, as the accountant gives it back)
 
@@ -38,7 +41,8 @@ import tables  # noqa: E402
 
 ZERO = Decimal(0)
 TITLES = {"items": "партиди", "journal": "хронология", "numbers": "асоциирани номера по ЗДДС",
-          "chart": "сметкоплан", "posted": "счетоводна статия", "ibans": "регистър на IBAN-ите"}
+          "chart": "сметкоплан", "posted": "счетоводна статия", "ibans": "регистър на IBAN-ите",
+          "turnover": "аналитични обороти на сметка", "trial": "оборотна ведомост"}
 XLS_LAST_ROW = 65536                     # where an .xls ends: a journal of this length was cut
 _LOOKALIKE = str.maketrans("abcehkmoptxy", "авсенкмортху")
 
@@ -78,6 +82,33 @@ def _date(value):
         return None
 
 
+def _quantity(value):
+    """A quantity of the program's reports, to 3 decimals as the program keeps them; 0 when there is none."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return Decimal(repr(value)).quantize(Decimal("0.001"))
+    try:
+        d = E.to_decimal(value)
+    except E.InputError:
+        return ZERO
+    return d.quantize(Decimal("0.001")) if d is not None else ZERO
+
+
+def _six(row, read=None):
+    """The six numbers of a report row (Нач.Сдо Дт, Нач.Сдо Кт, Дт, Кт, Кр.Сдо Дт, Кр.Сдо Кт), from column C."""
+    return [(read or _money)(v) for v in (list(row[2:8]) + [None] * 6)[:6]]
+
+
+# „Цена: 0;  1.1962001;  1.1962001[EUR/бр.]“ — the row under an item or a sub-account of an account kept in
+# quantities: its numbers are the quantities, the prices are those at the start, of the turnover and at the end.
+_PRICE = re.compile(r"^Цена:\s*(.*?)\[\s*(\w+)\s*/\s*([^\]]*)\]", re.S)
+
+
+def _price(match):
+    """(the last price, the unit) of a „Цена:“ row."""
+    prices = re.findall(r"-?\d+(?:\.\d+)?", match.group(1))
+    return (Decimal(prices[-1]) if prices else None), match.group(3).strip()
+
+
 def bare(number):
     """A document number without its leading zeros: „0000045001“ → „45001“."""
     return str(number or "").strip().lstrip("0")
@@ -103,8 +134,14 @@ def detect(rows):
                 return "items"
     if _header(rows, ["документ №"])[1] and _header(rows, ["кр сдо дт"])[1]:
         return "items"
+    for r in rows[:12]:
+        for v in r:
+            if isinstance(v, str) and "аналитични обороти на сметка" in v.lower():
+                return "turnover"
     if _header(rows, ["дт сметка", "кт сметка"])[1]:
         return "journal"
+    if _header(rows, ["сметка", "нач сдо дт", "кр сдо кт"])[1]:
+        return "trial"
     if _header(rows, [fold("IBAN"), "сметка", "подсметка"])[1]:
         return "ibans"
     if _header(rows, ["сметка", "подсметка", "ин по здд"])[1]:
@@ -129,7 +166,7 @@ def load(path):
             rep.update(kind=kind, file=os.path.basename(path), rows=len(sh.rows))
             return rep
     raise E.InputError(f"{os.path.basename(path)}: не е справка, която познавам (партиди, хронология, "
-                       "асоциирани номера, сметкоплан, счетоводна статия)")
+                       "асоциирани номера, сметкоплан, счетоводна статия, аналитични обороти, оборотна ведомост)")
 
 
 # ----------------------------------------------------------------------------- партиди
@@ -142,12 +179,16 @@ _DOC_KINDS = re.compile(r"^(Фактура|Кредитно известие|Д�
 
 def read_items(rows):
     """The open items of one account:
-    {account, firm, start, end, subs: {code: {name, items: [item]}}, problems}
-    item: {item, number, date, what, balance, documents: [{number, date, what}]}
+    {account, firm, start, end, subs: {code: {name, items: [item], quantity}}, problems}
+    item: {item, number, date, what, balance, qty, price, unit, documents: [{number, date, what}]}
 
     balance is what is left, Дт less Кт: plus = the partner owes (an unpaid sale),
     minus = owed to the partner (an unpaid purchase) or paid too much. number is
-    the document that opened the item; when a payment came first, the invoice."""
+    the document that opened the item; when a payment came first, the invoice.
+    An account kept in quantities (a client who pays in pounds) has a „Цена:“ row
+    under each item: qty is what is left in quantity, Дт less Кт, price the
+    program's price at the end (EUR for one), unit its measure; else qty and
+    price are None. A sub-account with such rows has quantity True."""
     out = {"account": "", "firm": "", "start": None, "end": None, "subs": {}, "problems": []}
     first = 0
     for i, r in enumerate(rows[:12]):
@@ -164,7 +205,7 @@ def read_items(rows):
                 out["firm"] = _text(v)
         if any(isinstance(v, str) and fold(v).startswith("документ №") for v in r):
             first = i + 1
-    total, sub, item = None, None, None
+    total, qty_total, sub, item, after_total = None, None, None, None, False
 
     def close():
         if sub is None:
@@ -173,32 +214,52 @@ def read_items(rows):
         if total is not None and abs(got - total) > Decimal("0.005"):
             out["problems"].append(f"{out['account']}-{sub['code']} {sub['name']}: прочетените партиди са "
                                    f"{E.money(got)}, а справката дава {E.money(total)}")
+        got = sum((it["qty"] or ZERO for it in sub["items"]), ZERO)
+        if sub["quantity"] and qty_total is not None and abs(got - qty_total) > Decimal("0.0005"):
+            out["problems"].append(f"{out['account']}-{sub['code']} {sub['name']}: прочетените количества са "
+                                   f"{E.quantity_text(got)}, а справката дава {E.quantity_text(qty_total)}")
     for r in rows[first:]:
         a, b = (r + [None, None])[0], (r + [None, None])[1]
         if isinstance(a, str) and _SUB.match(a.strip()):
             close()
             m = _SUB.match(a.strip())
-            sub = out["subs"].setdefault(m.group(1), {"code": m.group(1), "name": _text(m.group(2)), "items": []})
-            total = item = None
+            sub = out["subs"].setdefault(m.group(1), {"code": m.group(1), "name": _text(m.group(2)), "items": [],
+                                                      "quantity": False})
+            total = qty_total = item = None
             continue
+        if after_total:                                            # the quantities of „Сума за партидата“
+            after_total = False
+            if not (isinstance(b, str) and b.strip()):
+                qty = _six(r, _quantity)
+                qty_total = qty[4] - qty[5] if any(qty) else None
+                continue
         if not isinstance(b, str):
             continue
-        sums = [_money(v) for v in (list(r[2:8]) + [None] * 6)[:6]]
+        sums = _six(r)
         if fold(b).startswith("сума за партидата"):
-            total = sums[4] - sums[5]
+            total, after_total = sums[4] - sums[5], True
+            continue
+        price = _PRICE.match(b.strip())
+        if price:
+            if item is not None:                                   # the quantities of the row above
+                qty = _six(r, _quantity)
+                item["qty"] = qty[4] - qty[5]
+                item["price"], item["unit"] = _price(price)
+                sub["quantity"] = True
             continue
         m = _ITEM.match(b.strip())
         if not m:
             continue
         if sub is None:                                            # an account without sub-accounts
-            sub = out["subs"].setdefault("", {"code": "", "name": "", "items": []})
+            sub = out["subs"].setdefault("", {"code": "", "name": "", "items": [], "quantity": False})
         number, date, opening, rest = m.group(2).strip(), _date(m.group(3)), bool(m.group(4)), m.group(5).strip()
         kind = _DOC_KINDS.match(rest)
         what = "начално салдо" if opening else (kind.group(1) if kind else " ".join(rest.split()[:2]))
         if item is None or item["item"] != m.group(1):
             item = next((it for it in sub["items"] if it["item"] == m.group(1)), None)
             if item is None:
-                item = {"item": m.group(1), "number": "", "date": None, "what": "", "balance": ZERO, "documents": []}
+                item = {"item": m.group(1), "number": "", "date": None, "what": "", "balance": ZERO, "documents": [],
+                        "qty": None, "price": None, "unit": ""}
                 sub["items"].append(item)
         item["documents"].append({"number": number, "date": date, "what": what})
         item["balance"] = sums[4] - sums[5]
@@ -220,7 +281,8 @@ def item_count(rep):
 # ----------------------------------------------------------------------------- хронология
 def read_journal(rows):
     """{entries: [{id, no, type, document, number, date, folder, partner_id, partner, posted,
-    operation, comment, lines: [{side, account, name, sub, sub_name, item, amount}]}], cut}"""
+    operation, comment, lines: [{side, account, name, sub, sub_name, item, amount, qty, unit}]}], cut}
+    qty is 0 and unit "" on a line without a quantity (and in a journal exported without those columns)."""
     head, cols = _header(rows, ["дт сметка", "кт сметка"])
     names = list(cols)
 
@@ -233,10 +295,14 @@ def read_journal(rows):
 
     def side(start, stop, letter):
         found = {"side": letter, "account": start, "name": start + 1, "sub": None, "sub_name": None,
-                 "item": None, "amount": None}
+                 "item": None, "amount": None, "qty": None, "unit": None}
         for c in range(start + 1, min(stop, len(head_row))):
             h = head_row[c]
-            if "подсм" in h and "име" not in h and found["sub"] is None:
+            if "колич" in h and found["qty"] is None:
+                found["qty"] = c
+            elif "мярка" in h and found["unit"] is None:
+                found["unit"] = c
+            elif "подсм" in h and "име" not in h and found["sub"] is None:
                 found["sub"] = c
             elif "подсм" in h and "име" in h and found["sub_name"] is None:
                 found["sub_name"] = c
@@ -270,7 +336,8 @@ def read_journal(rows):
                 last["lines"].append({"side": s["side"], "account": account, "name": _text(cell(s["name"])),
                                       "sub": code(cell(s["sub"])), "sub_name": _text(cell(s["sub_name"])),
                                       "item": code(cell(s["item"])).strip("0") and code(cell(s["item"])),   # „0“ is no item
-                                      "amount": _money(cell(s["amount"]))})
+                                      "amount": _money(cell(s["amount"])), "qty": _quantity(cell(s["qty"])),
+                                      "unit": _text(cell(s["unit"]))})
     return {"entries": entries, "cut": len(rows) >= XLS_LAST_ROW}
 
 
@@ -430,8 +497,111 @@ def _levels(cells, i, target, level):
                 yield last, [node] + more
 
 
+# ----------------------------------------------------------------------------- аналитични обороти
+def read_turnover(rows):
+    """„Аналитични обороти на сметка“: the sub-accounts of one account over a period —
+    {account, name, firm, start, end, subs: {code: {code, name, opening, debit, credit, closing, qty, price, unit}},
+    problems}. opening and closing are Дт less Кт. An account kept in quantities (the pounds of a bank account in
+    pounds, the goods of 3031) has a „Цена:“ row under each sub-account: qty is then {opening, debit, credit,
+    closing} the same way, price the program's price at the end; else qty is None."""
+    out = {"account": "", "name": "", "firm": "", "start": None, "end": None, "subs": {}, "problems": []}
+    first, total = 0, None
+    for i, r in enumerate(rows[:12]):
+        for v in r:
+            if not isinstance(v, str):
+                continue
+            m = re.match(r"\s*(\d{3,})\s*-\s*(.*)$", v)
+            if m and not out["account"]:
+                out["account"], out["name"] = m.group(1), _text(m.group(2))
+            m = re.search(r"от:?\s*(\d{2}\.\d{2}\.\d{4}).*?до:?\s*(\d{2}\.\d{2}\.\d{4})", v)
+            if m:
+                out["start"], out["end"] = _date(m.group(1)), _date(m.group(2))
+            if i == 0 and len(v) > 2:
+                out["firm"] = _text(v)
+        if any(isinstance(v, str) and fold(v) == "подсметка" for v in r):
+            first = i + 1
+    sub = None
+    for r in rows[first:]:
+        if all(v is None or isinstance(v, str) and not v.strip() for v in r):
+            continue                                               # a page break: the „Цена:“ row may come after it
+        a, b = (list(r) + [None, None])[:2]
+        price = _PRICE.match(b.strip()) if isinstance(b, str) else None
+        if price:
+            if sub is not None:
+                q = _six(r, _quantity)
+                sub["qty"] = {"opening": q[0] - q[1], "debit": q[2], "credit": q[3], "closing": q[4] - q[5]}
+                sub["price"], sub["unit"] = _price(price)
+            continue
+        sub = None
+        if isinstance(a, str) and fold(a).startswith("общо"):
+            sums = _six(r)
+            total = sums[4] - sums[5]
+            continue
+        if not isinstance(b, str) or not b.strip() or isinstance(a, str) and not a.strip().isdigit():
+            continue
+        number, _, name = b.strip().partition(" ")
+        sums = _six(r)
+        sub = out["subs"][number] = {"code": number, "name": _text(name), "opening": sums[0] - sums[1], "debit": sums[2],
+                                     "credit": sums[3], "closing": sums[4] - sums[5], "qty": None, "price": None, "unit": ""}
+    got = sum((x["closing"] for x in out["subs"].values()), ZERO)
+    if total is not None and abs(got - total) > Decimal("0.005"):
+        out["problems"].append(f"прочетените подсметки дават {E.money(got)}, а справката — {E.money(total)}")
+    if not out["account"]:
+        out["problems"].append("справката не казва за коя сметка е („3031 - Продукция“ под заглавието)")
+    return out
+
+
+def read_trial(rows):
+    """„Оборотна ведомост“: every account over a period — {start, end, firm, accounts: {code: {opening, debit, credit,
+    closing}}}. opening and closing are Дт less Кт. The program's default is the first 4 digits of the accounts: an
+    account of 3 digits and one of 4 under it (205, 2051) are two rows, each with its own numbers."""
+    out = {"start": None, "end": None, "firm": "", "accounts": {}, "problems": []}
+    head, cols = _header(rows, ["сметка", "нач сдо дт", "кр сдо кт"])
+    for r in rows[:head]:
+        for v in r:
+            if not isinstance(v, str):
+                continue
+            m = re.search(r"от:?\s*(\d{2}\.\d{2}\.\d{4}).*?до:?\s*(\d{2}\.\d{2}\.\d{4})", v)
+            if m:
+                out["start"], out["end"] = _date(m.group(1)), _date(m.group(2))
+            elif not out["firm"] and v.strip() and not fold(v).startswith(("суми", "оборотна")):
+                out["firm"] = _text(v)
+
+    def col(name):
+        return next((c for h, c in cols.items() if h == name or h.startswith(name)), None)
+    at = [col(n) for n in ("нач сдо дт", "нач сдо кт", "дебит", "кредит", "кр сдо дт", "кр сдо кт")]
+    if None in at:
+        out["problems"].append("не намирам всички колони: Нач.Сдо Дт, Нач.Сдо Кт, Дебит, Кредит, Кр.Сдо Дт, Кр.Сдо Кт")
+        return out
+    a = cols["сметка"]
+    for r in rows[head + 1:]:
+        account = code(r[a]) if a < len(r) else ""
+        if not re.fullmatch(r"\d{3,6}", account):
+            continue
+        n = [_money(r[c]) if c < len(r) else ZERO for c in at]
+        out["accounts"][account] = {"opening": n[0] - n[1], "debit": n[2], "credit": n[3], "closing": n[4] - n[5]}
+    if not out["accounts"]:
+        out["problems"].append("няма нито една сметка под заглавията")
+    return out
+
+
+def balance_at(rep, sub, day):
+    """(EUR, quantity) of a sub-account in an „Аналитични обороти“ report at the start of a day: its closing balance
+    when the report ends the day before, its opening when the report starts that day; None for another day (the
+    report then says nothing about that day)."""
+    s = rep["subs"].get(sub)
+    if s is None:
+        return None
+    q = s["qty"] or {}
+    if rep["end"] and (day - rep["end"]).days == 1:
+        return s["closing"], q.get("closing")
+    if rep["start"] == day:
+        return s["opening"], q.get("opening")
+    return None
+
+
 READERS = {"items": read_items, "journal": read_journal, "numbers": read_numbers, "chart": read_chart, "ibans": read_ibans,
-           "posted": read_posted}
+           "posted": read_posted, "turnover": read_turnover, "trial": read_trial}
 
 
 # ----------------------------------------------------------------------------- text
@@ -450,7 +620,7 @@ def describe(rep):
         dates = sorted(e["posted"] or e["date"] for e in rep["entries"] if e["posted"] or e["date"])
         out.append(f"  {len(rep['entries'])} статии, {E.fmt_date(dates[0])}–{E.fmt_date(dates[-1])}" if dates
                    else f"  {len(rep['entries'])} статии")
-        own = Counter((e["partner_id"], e["partner"]) for e in rep["entries"] if e["type"] == E.BANK_DOC_TYPE).most_common(1)
+        own = Counter((e["partner_id"], e["partner"]) for e in rep["entries"] if e["type"] in E.BANK_DOC_TYPES).most_common(1)
         if own:                                                    # a bank document is in the firm's own name
             out.append(f"  Фирмата: {own[0][0][1]} {own[0][0][0]}".rstrip())
         if rep["cut"]:
@@ -464,6 +634,22 @@ def describe(rep):
                    + (f", фирма с ЕИК {rep['eik']}" if rep["eik"] else ""))
     elif rep["kind"] == "ibans":
         out.append(f"  {len(rep['ibans'])} IBAN-а")
+    elif rep["kind"] == "trial":
+        period = f" за {E.fmt_date(rep['start'])}–{E.fmt_date(rep['end'])}" if rep["end"] else ""
+        out[0] += period
+        out.append(f"  {len(rep['accounts'])} сметки" + (f", {rep['firm']}" if rep["firm"] else ""))
+        out += [f"  ✗ {p}" for p in rep["problems"]]
+    elif rep["kind"] == "turnover":
+        period = f" за {E.fmt_date(rep['start'])}–{E.fmt_date(rep['end'])}" if rep["end"] else ""
+        out[0] += f" {rep['account'] or '?'} {rep['name']}{period}".rstrip()
+        for s in list(rep["subs"].values())[:8]:
+            q = s["qty"]
+            out.append(f"  {rep['account']}/{s['code']} {s['name']}: начално {E.money(s['opening'])}"
+                       + (f" (к-во {E.quantity_text(q['opening'])})" if q else "")
+                       + f", крайно {E.money(s['closing'])}" + (f" (к-во {E.quantity_text(q['closing'])})" if q else ""))
+        if len(rep["subs"]) > 8:
+            out.append(f"  … и още {len(rep['subs']) - 8} подсметки")
+        out += [f"  ✗ {p}" for p in rep["problems"]]
     else:
         out.append(f"  {len(rep['entries'])} статии")
     return out

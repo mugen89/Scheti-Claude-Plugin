@@ -32,7 +32,7 @@ continuation rows without a number:
   "header_row": 2,
   "stop": [{"col": "A", "regex": "^(Общо|Всичко)"}],
   "fill_down": ["number", "date", "counterparty.name", "counterparty.vat"],
-  "company": {"eik": "201654603"},
+  "company": {"eik": "123456786"},
   "document": {
     "doc_type": {"col": "B", "map": {"Фактура": 1, "Дебитно известие": 2, "Кредитно известие": 3}},
     "number": "C",

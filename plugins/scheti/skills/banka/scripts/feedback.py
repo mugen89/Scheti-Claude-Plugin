@@ -2,7 +2,7 @@
 """feedback — the accountants' feedback on the plugin's work, kept for the developer.
 
     python feedback.py add entry.json                  # one entry, written by Claude as JSON
-    python feedback.py list [--client 201654603] [--json]
+    python feedback.py list [--client 123456786] [--json]
     python feedback.py export [--out obratna-vrazka.xlsx] [--since 01.12.2026] [--anonymize] [--hide текст …]
 
 When the accountant says something is wrong, Claude asks what the right
@@ -14,7 +14,7 @@ An entry (JSON; only "what" is required):
 
     {"type": "грешка",                  грешка | предложение | добре
      "skill": "razhodi",
-     "client": {"eik": "201654603", "name": "Примерна фирма ООД"},
+     "client": {"eik": "123456786", "name": "Примерна фирма ООД"},
      "file": "pokupki_11_2026.txt",     the import file (name only)
      "document": "№ 123 (док. 4)",
      "field": "сметка 602",

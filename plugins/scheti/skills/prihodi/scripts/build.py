@@ -2,7 +2,7 @@
 """build — documents JSON → the import file for Счетоводство Плюс.
 
     python build.py documents.json --out prodazhbi.txt
-    python build.py documents.json --profile scheti-clients/201654603/profile.json --out f.txt
+    python build.py documents.json --profile scheti-clients/123456786/profile.json --out f.txt
     python build.py documents.json --check            # report only, no file
     python build.py protokoli.documents.json --last-protocol 0000001311 --out p.txt
 

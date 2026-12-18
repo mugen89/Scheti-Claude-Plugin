@@ -8,7 +8,7 @@ the user's working folder:
 
 ```
 scheti-clients/
-  201654603/                      ← one folder per client ЕИК — clients never mix
+  123456786/                      ← one folder per client ЕИК — clients never mix
     profile.json                  ← this file
     prihodi-ai.mapping.json       ← mappings for this client's sources (optional)
     razhodi-erp.mapping.json
@@ -36,7 +36,7 @@ you saved — it is their configuration.
 ```json
 {
   "format": "scheti-profile/1",
-  "company": {"eik": "201654603", "name": "Примерна фирма ООД"},
+  "company": {"eik": "123456786", "name": "Примерна фирма ООД"},
   "sales": {
     "receivable": {"account": "411", "sub": "AN"},
     "folder": 1,
@@ -105,7 +105,7 @@ The file's `settings` override the profile; a document's own fields override bot
 | `accounting_date` | `tax_period` | as in sales (the converters' purchases default) |
 | `quantities` | `true` | quantities on the expense accounts |
 | `foreign_header_only` | `true` | a foreign supplier → header row + statement only (gross, no 4531, no diary) |
-| `strict_numbers` | `true` in `build.py` | a Bulgarian supplier's invoice or note in the diary whose number has letters is an error: Счетоводство Плюс refuses it (the user, 14.12.2026). `false` writes it as it is (the web application's behaviour) |
+| `strict_numbers` | `true` in `build.py` | a Bulgarian partner's document number — any partner whose number is digits, with or without BG; a customs document's MRN aside — must be exactly 10 digits: a shorter one gets leading zeros, letters, signs or more digits are an error. Счетоводство Плюс refuses them, in the diary and outside it („Неправилна дължина“, „Нецифров символ“ — the user, 14.12.2026; the QA, 18.12.2026). `false` writes the number as it is (the web application's behaviour) |
 | `currency_marker` | — | e.g. `"PV"`: a document not in euro gets its currency amount on the payable under this code; quantities are then dropped… |
 | `currency_with_quantities` | `false` | …unless this is `true` („Доставчик - количество (PV)“ in the web app) |
 | `diary_rule` | `vba` | how a document's diary type is decided: `vba` = the licensed module („Покупки“), `ai` = the AI Accounting lane (`purchases-diary.md`) |

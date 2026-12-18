@@ -1,13 +1,14 @@
 ---
 name: banka
-description: Books a bank statement (банково извлечение from any bank — Excel, CSV or TXT) in Счетоводство Плюс (Счетоводство+, BMScety V3.0 .txt in Windows-1251) as one import file, with an entry for every operation that closes the right партида of the client or the supplier and keeps the whole transfer in the comment. Use it whenever a Bulgarian accountant wants the bank booked, says things like „осчетоводи банката“, „файл за импорт на банковото извлечение“, „закрий партидите“, „кое плащане коя фактура закрива“, asks where a payment goes (клиенти 411, доставчици 401, такси 629, заплати 421, осигуровки 461, ДДС 453, без документ or неясни 489), or attaches a bank statement or a report of open партиди — even if they never name the program. Also use it to compare a bank import with the manual booking (Счетоводна статия), or to explain why one stopped („Нулева партида“). To book the invoices themselves use prihodi or razhodi.
+description: Books a bank statement (банково извлечение from any bank — Excel, CSV or TXT) in Счетоводство Плюс (Счетоводство+, BMScety V3.0 .txt in Windows-1251) as one import file, with an entry for every operation that closes the right партида of the client or the supplier and keeps the whole transfer in the comment. Use it whenever a Bulgarian accountant wants the bank booked, says things like „осчетоводи банката“, „файл за импорт на банковото извлечение“, „закрий партидите“, „кое плащане коя фактура закрива“, asks where a payment goes (клиенти 411, доставчици 401, такси 629, заплати 421, осигуровки 461, ДДС 453, без документ or неясни 489), or attaches a bank statement or a report of open партиди — even if they never name the program. An account in a currency (GBP, USD) too. Also use it to compare a bank import with the manual booking (Счетоводна статия), or to explain why one stopped („Нулева партида“). To book the invoices themselves use prihodi or razhodi.
 ---
 
 # Банково извлечение → файл за импорт в Счетоводство Плюс
 
 You turn a bank statement into the `.txt` Счетоводство Плюс imports: one
 document (вид 200) with one статия per operation, each closing the партиди it
-pays.
+pays. An account in a currency gets вид 210, with the currency as the quantity
+and the euro as the value — see „Сметка във валута“ below.
 
 `scripts/bank.py` decides which партида every payment closes, says how sure it
 is, and writes the file. Never write or patch the `.txt` by hand, and never make
@@ -27,7 +28,8 @@ answerable with да / не — and only then the file. Read
 
 All in `scripts/` next to this file — `<skill-dir>` below is this skill's base
 directory, shown when the skill loads. Python 3.8+ (`python` or `python3`),
-nothing to install, nothing online. Run them with the full path; keep working
+nothing to install, nothing online — except БНБ's rates for an account in a
+currency. Run them with the full path; keep working
 files in the user's folder (`<work>`), never in the skill folder.
 
 | script | does |
@@ -196,8 +198,9 @@ so next month more payments are „сигурно“.
 In Bulgarian and briefly:
 1. where the `.txt` and the list `<file>_partidi.xlsx` are (the list of step 4
    is no longer needed);
-2. the document: вид 200, №, дата, папка, how many статии; the turnover of the
-   503 account, „колкото в извлечението“;
+2. the document: вид 200 (210 in a currency), №, дата, папка, how many статии;
+   the turnover of the bank's account, „колкото в извлечението“ (in a currency:
+   also the euro, the balance after, 624 / 724 — the lines `build` prints);
 3. as `build` prints it: how many payments went on how many партиди, what was
    left out and where it is booked; what stays overpaid; who was remembered as
    paying for somebody else;
@@ -221,6 +224,44 @@ In Bulgarian and briefly:
   fix the answer or the settings, build again, record it
   (`references/interaction.md` §7).
 
+## Сметка във валута (паунди, долари)
+
+`read` prints the account's currency and why it thinks so (the currency above
+the table, the account's name, the amounts the bank names, its rate). When it
+is not euro, the account is kept with quantities: the currency is the quantity,
+the euro the value — on the bank's account (504…, often with a подсметка:
+`--account 5042/1`) and on the partners kept in that currency (4112, some
+4011). The rules are the QA's, checked to the cent against a month booked by
+hand (`references/bank-statements.md` §10). What changes in the steps:
+
+1. **Ask for more, in the same message as the партиди**: the report of open
+   партиди for 4112 (and 4011, and 4111 when clients in euro pay into this
+   account); the **balance of the account at the start of the statement, in the
+   currency and in euro** — „Аналитични обороти на сметка 5042“ with quantities
+   up to the day before, or the two numbers (after last month's revaluation, if
+   it was made); and the bank's closing balance in the currency, to check that
+   no row is missing. The opening goes with `--opening 12500.00:14980.25`
+   (currency:euro), or the report with the others; the closing with `--closing`.
+2. **The rates**: `match` takes БНБ's rate in force on each day from
+   kik-info.com, checked against the ECB. When the sites cannot be reached from
+   the user's environment, it stops and says so: ask the accountant for a table
+   of the rates (date and rate — how many units for one euro, from БНБ's or the
+   ECB's site) and give it with `--rates "<file>"`. Never type rates from
+   memory.
+3. **The list** shows the account before and after, what came in and went out
+   in euro, the differences (624 / 724) and the rates used; the Excel list gets
+   the sheet „Валута“ — the rate or average price of every статия and the
+   balance after it.
+4. **The document**: вид 210, № ГГГГММ01 and the month's next one after it
+   (from the хронология and from the files made before — say it in the
+   questions: „Документ № 20261201 — ако за месеца вече има друго извлечение
+   във валута, кажете номера“), dated the statement's last day.
+5. **Currency sold or bought** (УниКредит: „FXS-FX … Deal Rate“) is booked only
+   here, against the euro account (Дт 5031 at the deal's rate, operation 802);
+   on the euro account's statement it is skipped.
+6. **Hand over**: the revaluation at the end of the month stays the
+   accountant's, by hand in the program — say so.
+
 ## Good to know
 
 - **The comment** of every статия is the bank's row in one line: date, basis,
@@ -232,15 +273,15 @@ In Bulgarian and briefly:
 - The number of the document has digits only: ГГГГММДД of its date. Two bank
   accounts of one firm may share it.
 - The bank's document does not enter the дневници.
-- An account in another currency is not done yet: the sums must be in euro. A
-  card payment in dollars from a euro account is fine — the small difference
-  goes to 624 or 724.
+- An account in a currency: the section below. A card payment in dollars from a
+  euro account is an ordinary one — the small difference goes to 624 or 724.
 - Salaries and taxes: only the payment is booked here (Дт 4211, 454, 4539, 461…),
   not the payroll.
 - Client data stays on the user's machine: do not upload statements or reports.
 - **The other skills**:
   - prihodi, razhodi — the month's invoices, before the bank;
   - protokoli — протоколи за самоначисляване;
+  - statii — a мемориален ордер (вид 800): production, a revaluation, corrections;
   - eik-check — check partners; valuta — convert amounts;
   - klienti — the clients worked with; obratna-vrazka — the feedback;
   - pomosht — the list of skills.

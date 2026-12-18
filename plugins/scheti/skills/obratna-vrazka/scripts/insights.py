@@ -47,7 +47,8 @@ GROUPS = ("BG", "EU", "outside", "none")
 GROUP_TITLES = {"BG": "България", "EU": "ЕС", "outside": "извън ЕС", "none": "без номер"}
 SIDE_TITLES = {"D": "Дт", "K": "Кт"}
 CONFIRM, INFO = "потвърдете", "за сведение"
-KIND_WORDS = {"sales": "продажби", "purchases": "покупки", "protocols": "протоколи", "bank": "банка"}
+KIND_WORDS = {"sales": "продажби", "purchases": "покупки", "protocols": "протоколи", "bank": "банка",
+              "entries": "счетоводни статии"}
 
 # The accounts each kind of file does not book: the other kind's partner, revenue or expense, VAT side.
 FOREIGN_TO_KIND = {
@@ -96,7 +97,7 @@ def accounts_table(read):
         group = partner_group((d["header"] or {}).get("id"))
         counted = set()
         for st in d["statements"]:
-            statement = "2" if st["no"] == "2" and read.get("kind") != "bank" else "1"
+            statement = "2" if st["no"] == "2" and read.get("kind") not in E.NO_DIARY_KINDS else "1"
             for b in st["blocks"]:
                 key = (b["account"], sub_type(b["sub"]), b["side"], statement)
                 r = rows.get(key)
@@ -170,7 +171,7 @@ def unusual(read, kind=None, company=None, chart=None, history=None, today=None)
                 [_label(d) for d in ds])
 
     # U-03 the partner is the company itself (a bank document's partner always is)
-    if company and kind != "bank":
+    if company and kind not in E.NO_DIARY_KINDS:
         own = [d for d in docs if _bg_number((d["header"] or {}).get("id")) == company]
         if own:
             add("U-03", CONFIRM, "контрагентът е самата фирма",
@@ -278,7 +279,7 @@ def unusual(read, kind=None, company=None, chart=None, history=None, today=None)
         m = _month(h.get("accounting_date") or h.get("date"))
         if m:
             months.setdefault(m, []).append(d)
-    if len(months) > 1 and kind != "bank":
+    if len(months) > 1 and kind not in E.NO_DIARY_KINDS:
         main = max(months, key=lambda m: (len(months[m]), m))
         earlier = sorted(m for m in months if m < main)
         if earlier:
@@ -353,7 +354,7 @@ def unusual(read, kind=None, company=None, chart=None, history=None, today=None)
     # U-14 a partner the program will not know by its number: none, digits that are no Bulgarian
     # number, another country's own number, the fifteen nines alone. Sales to people have none.
     strange, rows = {}, []
-    for d in docs if kind != "bank" else ():
+    for d in docs if kind not in E.NO_DIARY_KINDS else ():
         a, h = numbers[d["seq"]], d["header"] or {}
         if a["ok"] or kind == "sales" and a["group"] == "empty":
             continue
@@ -497,7 +498,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--version", action="version", version=f"scheti {E.plugin_version()}")
     ap.add_argument("file", help="файлът за импорт (.txt)")
-    ap.add_argument("--kind", choices=["sales", "purchases", "protocols", "bank"], help="видът, ако не се познава от файла")
+    ap.add_argument("--kind", choices=["sales", "purchases", "protocols", "bank", "entries"], help="видът, ако не се познава от файла")
     ap.add_argument("--clients", help="папката scheti-clients — за сметкоплана и историята на клиента")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)

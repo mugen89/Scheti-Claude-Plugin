@@ -4,7 +4,7 @@
     python bank.py read izvlechenie.xls
         what is in the statement: the columns found, the totals, the balance — and the text
         asking for the program's reports, above all the one with the open items (партиди)
-    python bank.py match izvlechenie.xls --client 201654603 --reports <справки или папка с тях>
+    python bank.py match izvlechenie.xls --client 123456786 --reports <справки или папка с тях>
         which item (партида) every payment closes: сигурно, вероятно, несигурно, няма документ,
         чака справка, трябва информация — with the questions and the text asking for a newer report.
         Writes the list as <statement>_partidi.xlsx; --questions writes the questions as an
@@ -18,6 +18,13 @@ One bank account at a time; a month in several files goes in together. A month i
 one document: вид 200, number ГГГГММДД (digits only), one статия per row of the
 statement in the bank's order, with the row itself as its comment
 (bank_statement.comment, references/bank-statements.md).
+
+An account in a currency (GBP, USD — read from the statement, or --currency) is kept
+with quantities: вид 210, № ГГГГММ01 and the month's next, the currency as the quantity
+and the euro as the value — БНБ's rate of the day for what comes in, the average price
+for what goes out, 624 / 724 for the rest (bank_fx.py, references/bank-statements.md
+§10). It needs the account's balance at the start (--opening ВАЛУТА:ЕВРО, or the report
+„Аналитични обороти на сметка“) and the rates: from kik-info.com, or --rates <таблица>.
 
 --reports takes the program's own exports, recognised by reports.py, or a folder
 with them: „Състояние на всички партиди“ (незакрити) for 4111 and 4011,
@@ -58,6 +65,7 @@ from collections import Counter
 from decimal import Decimal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bank_fx as FX  # noqa: E402
 import bank_match as M  # noqa: E402
 import bank_statement as S  # noqa: E402
 import clients  # noqa: E402
@@ -74,6 +82,19 @@ MONTHS = ("януари", "февруари", "март", "април", "май"
 HEADS = {M.LIKELY: "Вероятни", M.UNSURE: "Несигурни", M.ABSENT: "Документът не е намерен", M.ASK: "Трябва ми информация"}
 CONFIRMED, ELSEWHERE = "потвърдено от счетоводителя", "записва се другаде — пропуска се"
 TABLES = (".xls", ".xlsx", ".csv")
+
+
+def _pair(value, what, one=False):
+    """„12500.00:14980.25“ — the quantity in the currency and the euro — or {"qty", "eur"}: (quantity, euro). `one`:
+    a single amount (in the currency)."""
+    if value in (None, ""):
+        return None
+    if one:
+        return E.to_decimal(value.get("qty") if isinstance(value, dict) else value, what)
+    parts = [value.get("qty"), value.get("eur")] if isinstance(value, dict) else re.split(r"\s*[:/;]\s*", str(value).strip())
+    if len(parts) != 2:
+        raise E.InputError(f"{what} „{value}“: пишете ВАЛУТА:ЕВРО — например 12500.00:14980.25")
+    return tuple(E.to_decimal(v, what) for v in parts)
 
 
 def _read_json(path):
@@ -194,15 +215,24 @@ class Job:
         self.set = _merged(self.profile.get("bank") or {}, self.answers["settings"])
         own = self.set["accounts"]
         self.columns = _read_json(args.columns) if args.columns else None
-        self.st = self._statement(args.statement, own, self.columns)
-        self.ops = self.st["operations"]
+        given = (getattr(args, "currency", None) or "").upper() or None
+        self.st = self._statement(args.statement, own, self.columns, given)
         self.iban = (self.st["accounts"] or [""])[0]
         mine = own.get(self.iban) or (next(iter(own.values())) if len(own) == 1 and not self.iban else {})
+        if not given and mine.get("currency") and mine["currency"] != self.st["currency"]:
+            self.st = self._statement(args.statement, own, self.columns, mine["currency"])
+        self.ops = self.st["operations"]
+        self.code = self.st["currency"]                            # the account's currency
+        self.fx = self.code != S.EURO                              # kept in a currency: вид 210, quantities, bank_fx.py
         self.reports, self.notes = load_reports(args.reports or [], args.statement)
         self.notes += unread
         journal = next((r for r in self.reports if r["kind"] == "journal"), None)
+        self.journal = journal
         self.guessed = ""                                          # why this bank account, until the accountant says it
-        self.account = R.code(args.account or mine.get("account")) or self._account_in(journal)
+        self.account, _, self.account_sub = (R.code(args.account or mine.get("account")) or self._account_in(journal)).partition("/")
+        if self.fx and self.account and not self.account_sub:
+            self.account_sub = self._sub_in(journal)
+        self.doc_type = str(mine.get("doc_type") or (E.BANK_FX_DOC_TYPE if self.fx else E.BANK_DOC_TYPE))
         self.folder = args.folder if args.folder is not None else mine.get("folder")
         self.number = args.number or ""
         if args.unclear:
@@ -212,7 +242,7 @@ class Job:
             self.set["rest"] = args.rest
         company = self.profile.get("company") or {}
         before = next((e for e in reversed((journal or {"entries": []})["entries"])
-                       if e["type"] == DOC_TYPE and self.eik in e["partner_id"] and e["partner"]), {})
+                       if e["type"] in E.BANK_DOC_TYPES and self.eik in e["partner_id"] and e["partner"]), {})
         firms = [r["firm"] for r in self.reports if r.get("firm")]
         names = clients.client_names(self.root, self.eik, profile=self.profile)
         self.name = (names or [before.get("partner")] or firms + [""])[0] or (firms + [""])[0]
@@ -222,11 +252,13 @@ class Job:
         self.set["own_ibans"] = {iban: a.get("account") for iban, a in own.items() if iban != self.iban and a.get("account")}
         register = os.path.join(self.home, IBANS)
         self.ibans = _read_json(register).get("ibans", {}) if os.path.exists(register) else {}
+        if self.fx:                                                # the day's rate of every operation, before matching
+            FX.day_rates(self.ops, self.code, table=getattr(args, "rates", None), source=getattr(args, "rate_source", None) or "kik")
         self.books = M.Books(self.reports, self.ibans, self.account,
-                             clients.load_chart(self.root, self.eik) if os.path.isdir(self.home) else None)
+                             clients.load_chart(self.root, self.eik) if os.path.isdir(self.home) else None, currency=self.fx)
         self.history = clients.load_history(self.root, self.eik) if os.path.isdir(self.home) else []
         self.books.transfers += [{"date": E.to_date(t[0], "дата"), "ends": tuple(t[1:3]), "amount": Decimal(t[3]),
-                                  "where": e["file"]} for e in self.history if e.get("bank_account") != self.account
+                                  "where": e["file"]} for e in self.history if e.get("bank_account") not in (self.account, self.bank_text)
                                  for t in e.get("transfers") or []]
         self.postings = M.match(self.ops, self.books, self.set, self.answers)
         self.booked = [(op, p) for op, p in zip(self.ops, self.postings) if not p["skip"]]
@@ -239,6 +271,73 @@ class Job:
         self.limit = int(self.set.get("comment_limit") or S.COMMENT_LIMIT)
         self.last = self.ops[-1]["date"]
         self.notes += self._gaps(journal, answered=bool(args.answers))
+        self.opening, self.ledger, self.closing = None, None, None
+        if self.fx:
+            self.opening = self._opening(getattr(args, "opening", None))
+            self.closing = _pair(getattr(args, "closing", None) or self.set.get("closing"), "--closing", one=True)
+            if self.opening:
+                self.ledger = FX.value(self.ops, self.postings, self.opening, self.books.quantitative)
+                self.notes += self.ledger.notes
+            self.diff_accounts = {"624": self.books.account_like(False, "624"), "724": self.books.account_like(True, "724")}
+
+    @property
+    def bank_text(self):
+        """The bank account as the accountant writes it: 5031, 5042/1."""
+        return self.account + (f"/{self.account_sub}" if self.account_sub else "")
+
+    def _sub_in(self, journal):
+        """The sub-account of a bank account kept in a currency: the one its bank documents used, else the one of the
+        chart named with the currency, else the only one."""
+        used = Counter(l["sub"] for e in (journal or {"entries": []})["entries"] if e["type"] in E.BANK_DOC_TYPES
+                       for l in e["lines"] if l["account"] == self.account and l["sub"] and l.get("qty"))
+        if len(used) == 1:
+            return next(iter(used))
+        subs = next((r["subs"].get(self.account) for r in self.reports if r["kind"] == "chart" and r["subs"].get(self.account)), None) or {}
+        named = [k for k, n in subs.items() if re.search(rf"\b{self.code}\b", n or "", re.I)]
+        if len(named) == 1:
+            return named[0]
+        if len(subs) == 1:
+            return next(iter(subs))
+        if used:
+            self.guessed = self.guessed or f"подсметките ѝ в банковите документи: {', '.join(sorted(used))}"
+            return used.most_common(1)[0][0]
+        return ""
+
+    def _opening(self, given):
+        """(quantity, euro) of the account before the statement: given now (--opening, „opening“ in the settings),
+        else from a report „Аналитични обороти на сметка“ that ends the day before."""
+        pair = _pair(given or self.set.get("opening"), "--opening")
+        if pair:
+            self.opening_from = "дадено от счетоводителя"
+            return pair
+        first = self.st["start"] or self.ops[0]["date"]
+        for rep in self.reports:
+            if rep["kind"] == "turnover" and rep["account"] == self.account:
+                found = R.balance_at(rep, self.account_sub, first) or (R.balance_at(rep, self.account_sub, self.ops[0]["date"])
+                                                                        if first != self.ops[0]["date"] else None)
+                if found and found[1] is not None:
+                    self.opening_from = f"{rep['file']}, към {E.fmt_date(rep['end'] or rep['start'])}"
+                    return found[1], found[0]
+                if rep["subs"].get(self.account_sub):
+                    self.notes.append(f"! {rep['file']}: справката е за {E.fmt_date(rep['start'])}–{E.fmt_date(rep['end'])}, а "
+                                      f"салдото трябва към началото на {E.fmt_date(first)}")
+        self.opening_from = ""
+        return None
+
+    def doc_number(self, date):
+        """The document's number: given, else ГГГГММДД for a statement in euro; in a currency the month's next one —
+        ГГГГММ01, ГГГГММ02… (В-36): after the last one of the account in the journal or in the files made before."""
+        if self.number:
+            return self.number
+        if not self.fx:
+            return f"{date:%Y%m%d}"
+        month, first = f"{date:%Y%m}", self.ops[0]["date"]
+        used = [e["number"] for e in (self.journal or {"entries": []})["entries"] if e["type"] == self.doc_type
+                and any(l["account"] == self.account for l in e["lines"])]
+        used += [n for h in self.history if h.get("kind") == "bank" and h.get("bank_account") == self.bank_text
+                 and len(h.get("period") or []) == 2 and E.to_date(h["period"][1], "дата") < first for n in h.get("numbers") or []]
+        mine = [int(n) for n in used if str(n).isdigit() and len(str(n)) == 8 and str(n).startswith(month)]
+        return str(max(mine) + 1) if mine else month + "01"
 
     def _same_client(self, firms):
         """Clients never mix: a chart of another ЕИК stops the work, another firm's name is said."""
@@ -250,25 +349,25 @@ class Job:
                 self.notes.append(f"! справка е на „{firm}“, а клиентът е „{self.name}“ — същата фирма ли е?")
 
     @staticmethod
-    def _statement(paths, own, columns):
+    def _statement(paths, own, columns, currency=None):
         """The statement, with the columns given now or kept for this bank account (its IBAN is in the file's name, or
         the headings are unknown and they fit)."""
         kept = {iban: a["columns"] for iban, a in own.items() if a.get("columns")}
         if columns or not kept:
-            return S.read(paths, columns)
+            return S.read(paths, columns, currency)
         files = " ".join(_squeeze(os.path.basename(p)) for p in paths)
         named = next((c for iban, c in kept.items() if iban in files), None)
         if named:
-            return S.read(paths, named)
+            return S.read(paths, named, currency)
         try:
-            return S.read(paths)
+            return S.read(paths, None, currency)
         except E.InputError:
-            return S.read(paths, next(iter(kept.values())))
+            return S.read(paths, next(iter(kept.values())), currency)
 
     def _account_in(self, journal):
         """The account to read the statement as until the accountant names it: the one in the journal most of this
         statement's payers are on, else the most used one; without a journal, the only one in the chart."""
-        entries = [e for e in (journal or {"entries": []})["entries"] if e["type"] == DOC_TYPE]
+        entries = [e for e in (journal or {"entries": []})["entries"] if e["type"] in E.BANK_DOC_TYPES]
         payers, used, names = {op["iban"] for op in self.ops if op["iban"]}, {}, {}
         for e in entries:
             for l in e["lines"]:
@@ -336,11 +435,23 @@ class Job:
         """The client's settings nobody has given yet: [(what the file cannot do without, or "", the question)]."""
         out, u = [], (self.set.get("unclear") or {}).get("account")
         if self.guessed or not self.account:
-            out.append(("сметката на банката (--account 503…)", f"Извлечението {self.iban} за сметка {self.account} ли е ({self.guessed})? Предлагам да."
-                        if self.account else f"По коя сметка 503… е извлечението {self.iban}?"))
+            out.append(("сметката на банката (--account 503…)", f"Извлечението {self.iban} за сметка {self.bank_text} ли е ({self.guessed})? Предлагам да."
+                        if self.account else f"По коя сметка {'504' if self.fx else '503'}… е извлечението {self.iban}"
+                                             f"{f' (в {self.code})' if self.fx else ''}?"))
+        elif self.fx and not self.account_sub and self.books.subs.get(self.account):
+            subs = self.books.subs[self.account]
+            out.append(("подсметката на банката (--account 5042/1)", f"По коя подсметка на {self.account} е извлечението в {self.code}? Има: "
+                        + "; ".join(f"{k} {n}" for k, n in list(subs.items())[:8]) + "."))
+        if self.fx and not self.opening:
+            first = self.st["start"] or self.ops[0]["date"]
+            out.append((f"началното салдо на {self.bank_text or 'сметката'} в {self.code} и в евро (--opening {self.code}:ЕВРО)",
+                        f"Какво е салдото на {self.bank_text or 'сметката'} в началото на {E.fmt_date(first)} — в {self.code} и в евро? "
+                        "От него е средната цена, по която се изписват плащанията. Най-лесно — справка „Аналитични обороти на сметка“ "
+                        f"за {self.account or '504…'} с количества, до {E.fmt_date(first - _dt.timedelta(days=1))}, в Excel; или кажете двете "
+                        "числа (след преоценката в края на миналия месец, ако е правена)."))
         if self.folder in (None, ""):
             journal = next((r for r in self.reports if r["kind"] == "journal"), {"entries": []})
-            name = Counter(e.get("folder") for e in journal["entries"] if e["type"] == DOC_TYPE and e.get("folder") and
+            name = Counter(e.get("folder") for e in journal["entries"] if e["type"] in E.BANK_DOC_TYPES and e.get("folder") and
                            any(l["account"] == self.account for l in e["lines"])).most_common(1)
             out.append(("папката (--folder 3.00)", f"Кой е номерът на папка{f' „{name[0][0]}“' if name else 'та за банката'} "
                                                    "(в програмата: Номенклатури → Папки), например 3.00?"))
@@ -508,17 +619,35 @@ class Job:
         return S.comment(op, self.limit, self.set["own_names"], closed, p["absent"] if loose else ())
 
     def blocks(self, op, p):
-        """The статия: (side, account, sub, item, amount), Дт first; the bank account leads its side."""
+        """The статия: (side, account, sub, item, amount, quantity), Дт first; the bank account leads its side. In a
+        currency the amounts are the euro of bank_fx.py, the quantities the currency — on the bank account and on the
+        партиди kept in it — and the difference goes to 624 / 724."""
         side, other = ("D", "K") if op["incoming"] else ("K", "D")
-        rows = [(side, self.account, "", "", op["amount"])]
-        rows += [(other if l["amount"] > 0 else side, l["account"], l["sub"], l["item"], abs(l["amount"])) for l in p["lines"]]
+        if not self.fx:
+            rows = [(side, self.account, self.account_sub, "", op["amount"], "")]
+            rows += [(other if l["amount"] > 0 else side, l["account"], l["sub"], l["item"], abs(l["amount"]), "") for l in p["lines"]]
+            return sorted(rows, key=lambda r: r[0])
+        row = self.ledger.rows[op["n"]] if self.ledger else None
+        if row is None:                                            # no opening balance yet: the currency, to show
+            return [(side, self.account, self.account_sub, "", op["amount"], "")] + [
+                (other if l["amount"] > 0 else side, l["account"], l["sub"], l["item"], abs(l["amount"]), "") for l in p["lines"]]
+        rows = [(side, self.account, self.account_sub, "", row["bank"], E.fmt_quantity(op["amount"]))]
+        for l, eur, q in zip(p["lines"], row["lines"], row["qty"]):
+            if eur or q:
+                rows.append((other if (eur or q) > 0 else side, l["account"], l["sub"], l["item"], abs(eur), E.fmt_quantity(abs(q)) if q else ""))
+        if row["diff"]:
+            rows.append(("D", self.diff_accounts["624"], "", "", row["diff"], "") if row["diff"] > 0 else
+                        ("K", self.diff_accounts["724"], "", "", -row["diff"], ""))
         return sorted(rows, key=lambda r: r[0])
 
     def build(self):
-        result, rows, by_n = E.BuildResult("bank"), [], {p["n"]: p for p in self.postings}
+        result, rows, by_n, number = E.BuildResult("bank"), [], {p["n"]: p for p in self.postings}, ""
         for seq, (date, ops) in enumerate(self.documents(), start=1):
-            number = self.number or f"{date:%Y%m%d}"
-            rows.append("|".join([str(seq), DOC_TYPE, number, E.fmt_date(date), self.vat, E.fmt_date(date),
+            if self.fx and not self.number and number[:6] == f"{date:%Y%m}":
+                number = str(int(number) + 1)                      # the month's next one
+            else:
+                number = self.doc_number(date)
+            rows.append("|".join([str(seq), self.doc_type, number, E.fmt_date(date), self.vat, E.fmt_date(date),
                                   folder_code(self.folder), E.pipe_safe(E.one_line(self.name))]) + "|")
             for i, op in enumerate(ops, start=1):
                 p = by_n[op["n"]]
@@ -552,15 +681,18 @@ class Job:
         out = [f"Регистърът с IBAN-ите: {len(self.books.ibans)} (нови връзки: {new})"]
         if others:
             out.append(f"! запомних кой за кого плаща: {'; '.join(others[:8])}{' …' if len(others) > 8 else ''} — ако е било само този път, кажете")
-        total = [(a, s, side) for op, p in self.booked for side, a, s, _i, _v in self.blocks(op, p)]
-        own = [[E.fmt_date(op["date"]), *((a, self.account) if op["incoming"] else (self.account, a)), f"{op['amount'].normalize():f}"]
+        total = [(a, s, side) for op, p in self.booked for side, a, s, _i, _v, _q in self.blocks(op, p)]
+        euro = lambda op, p: self.ledger.rows[op["n"]]["lines"][0] if self.fx and self.ledger else op["amount"]
+        own = [[E.fmt_date(op["date"]), *((a, self.bank_text) if op["incoming"] else (self.bank_text, a)), f"{abs(euro(op, p)).normalize():f}"]
                for op, p in self.booked for a in [p["lines"][0]["account"]] if a.startswith(("503", "504"))]
         clients.record(self.root, self.eik, {
             "at": _dt.datetime.now().isoformat(timespec="seconds"), "kind": "bank", "file": os.path.basename(path),
             "file_path": os.path.abspath(path), "source": ", ".join(f["file"] for f in self.st["files"]), "name": self.name,
             "documents": len(self.documents()), "period": [E.fmt_date(self.ops[0]["date"]), E.fmt_date(self.last)],
             "prod_totals": {}, "pok_totals": {}, "accounts": [list(x) for x in dict.fromkeys(total)], "unusual": [],
-            "profile": bool(self.profile), "plugin": E.plugin_version(), "bank_account": self.account, "transfers": own})
+            "profile": bool(self.profile), "plugin": E.plugin_version(), "bank_account": self.bank_text, "transfers": own,
+            **({"currency": self.code, "doc_type": self.doc_type, "numbers": [r.split("|")[2] for r in self.headers()],
+                "closing": [str(v) for v in self.ledger.closing] if self.ledger else None} if self.fx else {})})
         chart = next((r for r in self.reports if r["kind"] == "chart" and r["accounts"]), None)
         if chart:
             accounts = [(a, name) for a, name in chart["accounts"].items() if clients.ACCOUNT_RE.match(a)]
@@ -568,7 +700,8 @@ class Job:
             out.append(f"Сметкопланът е запомнен: {len(accounts)} сметки от {chart['file']}.")
         if remember:
             mine = self.set["accounts"].setdefault(self.iban or "по подразбиране", {})
-            mine.update(account=self.account, folder=str(self.folder), **({"columns": self.columns} if self.columns else {}))
+            mine.update(account=self.bank_text, folder=str(self.folder), **({"columns": self.columns} if self.columns else {}),
+                        **({"currency": self.code} if self.fx else {}))
             self.profile.setdefault("bank", {}).update({k: self.set[k] for k in ("accounts", "unclear", "rest", "transfers", "rules") if self.set.get(k)})
             self.profile.setdefault("format", "scheti-profile/1")
             self.profile.setdefault("company", {"eik": self.eik, "name": self.name})
@@ -576,15 +709,19 @@ class Job:
             out.append("Настройките за банката са запомнени в профила на клиента.")
         return out
 
+    def headers(self):
+        """The document lines of the file, as build() writes them."""
+        return [r for r in self.build().text.split("\r\n")[2:] if r.count("|") > 6 and r.split("|")[1] == self.doc_type]
+
     def made_before(self, path):
         """Import files already made for this bank account and period."""
         first, out = self.ops[0]["date"], []
         for e in self.history:
-            if e.get("kind") == "bank" and e.get("bank_account") == self.account and len(e.get("period") or []) == 2 \
+            if e.get("kind") == "bank" and e.get("bank_account") in (self.account, self.bank_text) and len(e.get("period") or []) == 2 \
                     and os.path.normcase(e.get("file_path") or "") != os.path.normcase(os.path.abspath(path)):
                 a, b = (E.to_date(d, "дата") for d in e["period"])
                 if (min(b, self.last) - max(a, first)).days > EDGE or a <= first and self.last <= b:
-                    out.append(f"за {self.account} вече има файл за {e['period'][0]}–{e['period'][1]}: {e['file']} — ако е импортиран, "
+                    out.append(f"за {self.bank_text} вече има файл за {e['period'][0]}–{e['period'][1]}: {e['file']} — ако е импортиран, "
                                "банката ще се отрази два пъти")
         return out
 
@@ -647,6 +784,31 @@ def _line_text(op, p):
             f"„{op['basis'][:70]}“ → {_goes(p)} · {p['why']}")
 
 
+def fx_lines(job):
+    """The account in a currency, in a few lines: the balances, what came and went in euro, the differences."""
+    if not job.fx:
+        return []
+    led, code = job.ledger, job.code
+    if not led:
+        return [f"Сметка {job.bank_text or '504…'} в {code}: без началното салдо в {code} и в евро сумите в евро не се изчисляват."]
+    booked = [led.rows[op["n"]] for op, _p in job.booked]
+    out = [f"Сметка {job.bank_text} в {code} — начално салдо {FX.balance_text(*led.opening, code)} ({job.opening_from})",
+           f"  постъпления {E.money(led.debit[0])} {code} = {E.money(led.debit[1])} € (по курса на БНБ за деня); "
+           f"изписани {E.money(led.credit[0])} {code} = {E.money(led.credit[1])} € (по средната цена)",
+           f"  крайно салдо {FX.balance_text(*led.closing, code)}"]
+    loss, gain = sum((r["diff"] for r in booked if r["diff"] > 0), ZERO), -sum((r["diff"] for r in booked if r["diff"] < 0), ZERO)
+    if loss or gain:
+        out.append(f"  валутни разлики: Дт {job.diff_accounts['624']} {E.money(loss)} €, Кт {job.diff_accounts['724']} {E.money(gain)} €")
+    days = sorted({(op["date"], op["day_rate"], op["rate_info"]["source"]) for op in job.ops}, key=lambda x: x[0])
+    sources = list(dict.fromkeys(s for _d, _r, s in days))
+    out.append(f"  курсове ({code} за 1 евро): " + ", ".join(f"{d:%d.%m} {r.normalize():f}" for d, r, _s in days) +
+               f" — {'; '.join(sources)}")
+    if job.closing is None:
+        out.append(f"  ! крайното салдо по банка не е дадено (--closing): дайте го, за да проверя дали не липсва ред — "
+                   "в извлечението няма колона салдо")
+    return out
+
+
 def setting_lines(job):
     """The questions about the client, asked once; letters, because the numbers are the operations'."""
     return [f"  {'АБВГДЕЖЗ'[i]}. {q}" for i, (_what, q) in enumerate(job.unset())]
@@ -678,6 +840,9 @@ def report(job, most=40):
     for rep in job.reports:
         out += R.describe(rep)
     out += [f"  {n}" for n in job.notes]
+    if job.fx:
+        out += [""] + fx_lines(job) + [f"  Документ вид {job.doc_type} „Банково извлечение във валута“, № {job.doc_number(job.documents()[0][0]) if job.documents() else '?'}"
+                                       + (" (следващият по ред за месеца — ако вече има друг, кажете номера: --number)" if not job.number else "")]
     out += ["", "| статус | операции | сума |", "|---|---|---|"]
     out += [f"| {status} | {len(ops)} | {E.money(sum(op['amount'] for op in ops))} |" for status, ops in job.groups()]
     groups = {}
@@ -804,7 +969,7 @@ def write_workbook(job, path):
     ws.append([c for c, _w in columns], style=head)
     for op, p in job.booked:
         sides = {"D": [], "K": []}
-        for side, a, s, item, _v in job.blocks(op, p):
+        for side, a, s, item, _v, _q in job.blocks(op, p):
             text = (a or "?") + (f"/{s}" if s else "") + (f" п.{item}" if item else "")
             if text not in sides[side]:
                 sides[side].append(text)
@@ -814,6 +979,36 @@ def write_workbook(job, path):
                   styles=[st(k) for k in ("text", "text", "date", "wrap", "wrap", "money", "wrap", "wrap", "text")])
     ws.widths.update({i: w for i, (_c, w) in enumerate(columns, start=1)})
     ws.freeze, ws.filter = "A2", (1, 1, len(columns))
+
+    if job.fx and job.ledger:
+        ws = wb.add_sheet("Валута")
+        code, led = job.code, job.ledger
+        columns = (("№", 5), ("Статия", 7), ("Вальор", 11), ("Наредител / Получател", 30), (f"Постъпление {code}", 14),
+                   (f"Плащане {code}", 14), (f"Курс ({code} за 1 €)", 12), ("Средна цена €", 12), (f"{job.bank_text} €", 14),
+                   (f"Дт {job.diff_accounts['624']}", 11), (f"Кт {job.diff_accounts['724']}", 11), (f"Салдо {code}", 15),
+                   ("Салдо €", 15), ("Курсът — откъде", 40), ("Бележка", 40))
+        ws.append([f"Сметка {job.bank_text} в {code}: количеството — {code}, стойността — евро. Постъпленията — по курса на БНБ за "
+                   "деня; плащанията, таксите и продадената валута — по средната цена (салдо в евро ÷ салдо във валута преди "
+                   "статията, до 7 знака). Партидите се закриват по своята стойност, разликата — 624 / 724."], style=st("wrap"))
+        ws.merge(1, 1, 1, len(columns))
+        ws.heights[1] = 45
+        ws.append(["", "", None, "Начално салдо", None, None, None, None, None, None, None, led.opening[0], led.opening[1],
+                   job.opening_from], styles=[bold] * 4 + [st("money")] * 10 + [st("wrap")])
+        ws.append([c for c, _w in columns], style=head)
+        for op, p in zip(job.ops, job.postings):
+            r = led.rows[op["n"]]
+            info = op["rate_info"]
+            source = info["source"] + (f", таблица от {E.fmt_date(info['table_date'])}" if info.get("table_date") and info["table_date"] != op["date"] else "")
+            ws.append([op["n"], entry.get(op["n"]), op["date"], op["name"], op["amount"] if op["incoming"] else None,
+                       None if op["incoming"] else op["amount"], r["rate"], r["price"], r["bank"],
+                       r["diff"] if r["diff"] > 0 else None, -r["diff"] if r["diff"] < 0 else None, r["qty_after"], r["eur_after"],
+                       source, "; ".join(r["notes"]) or ("пропуска се — салдото се движи" if p["skip"] else None)],
+                      styles=[st(k) for k in ("text", "text", "date", "wrap", "money", "money", "text", "text", "money", "money", "money",
+                                              "money", "money", "wrap", "wrap")])
+        ws.append(["", "", None, "Общо", led.debit[0], led.credit[0], None, None, led.debit[1] - led.credit[1], led.loss, led.gain,
+                   led.qty, led.eur], styles=[bold] * 4 + [st("money")] * 9)
+        ws.widths.update({i: w for i, (_c, w) in enumerate(columns, start=1)})
+        ws.freeze = "A4"
 
     ws = wb.add_sheet("IBAN")
     columns = (("IBAN", 28), ("Име в банката", 36), ("Сметка", 8), ("Подсметка", 10), ("Име на подсметката", 40), ("ИН по ЗДДС", 16),
@@ -881,6 +1076,9 @@ def compare(txt, exported):
 def _build(job, args):
     errors, warnings = job.check()
     waiting, missing = job.open(), [what for what, _q in job.unset() if what]
+    if job.fx and job.closing is not None and job.ledger and job.ledger.qty != job.closing:
+        errors.append(f"началното салдо + постъпленията − плащанията дават {E.money(job.ledger.qty)} {job.code}, а банката казва "
+                      f"{E.money(job.closing)} — липсва операция за {E.money(job.ledger.qty - job.closing)} или салдото е друго")
     if job.st["problems"] or errors or waiting or missing:
         print("Файлът за импорт НЕ е записан:")
         for text in job.st["problems"] + [f"липсва {m}" for m in missing] + errors:
@@ -907,13 +1105,22 @@ def _build(job, args):
     for d in read["documents"]:
         h = d["header"]
         print(f"  Документ вид {h['doc_type']} № {h['number']} от {h['date']}, папка {job.folder}, {_count(len(d['statements']), 'статия', 'статии')}")
-    totals = {side: sum((b["amount"] for d in read["documents"] for s in d["statements"] for b in s["blocks"]
-                         if b["account"] == job.account and b["side"] == side), ZERO) for side in "DK"}
+    mine = lambda b: b["account"] == job.account and b["sub"] == job.account_sub
+    field = "quantity" if job.fx else "amount"
+    totals = {side: sum((b[field] or ZERO for d in read["documents"] for s in d["statements"] for b in s["blocks"]
+                         if mine(b) and b["side"] == side), ZERO) for side in "DK"}
     wanted, skipped = job.turnover(), [op for op, p in zip(job.ops, job.postings) if p["skip"]]
     agree = totals == wanted
-    print(f"  Сметка {job.account}: Дт {E.money(totals['D'])}, Кт {E.money(totals['K'])} — "
+    unit = f" {job.code}" if job.fx else ""
+    print(f"  Сметка {job.bank_text}: Дт {E.money(totals['D'])}{unit}, Кт {E.money(totals['K'])}{unit} — "
           + ("колкото в извлечението" if agree else f"В ИЗВЛЕЧЕНИЕТО са {E.money(wanted['D'])} и {E.money(wanted['K'])}!")
           + (f", без пропуснатите {E.money(sum(op['amount'] for op in skipped))}" if skipped else ""))
+    if job.fx:
+        euro = {side: sum((b["amount"] for d in read["documents"] for s in d["statements"] for b in s["blocks"]
+                           if mine(b) and b["side"] == side), ZERO) for side in "DK"}
+        print(f"  В евро: Дт {E.money(euro['D'])} €, Кт {E.money(euro['K'])} € — по курса на БНБ за деня и по средната цена")
+        for text in fx_lines(job):
+            print(f"  {text}")
     for text in job.totals():
         print(f"  {text}")
     waiting = job.to_connect()
@@ -924,6 +1131,8 @@ def _build(job, args):
     print(f"  Коментари: {len(lengths)}, най-дългият {max(lengths)} знака (до {job.limit} остават цели в програмата)")
     problems = read["problems"] + [i.message for i in result.issues]
     print("\n".join(f"  ✗ {x}" for x in problems) if problems else "  Проверка на файла: структурата е наред, всички статии се балансират.")
+    if job.fx:
+        print(f"  Преоценката на {job.bank_text} и на партидите в {job.code} в края на месеца остава ръчна, в програмата.")
     for text in warnings + before:
         print(f"  ! {text}")
     for text in job.keep(out, args.remember):
@@ -950,11 +1159,17 @@ def main(argv=None):
         p.add_argument("statement", nargs="+", help="извлечението (Excel, CSV, TXT); няколко файла за една сметка — заедно")
         p.add_argument("--columns", help="JSON с колоните, когато заглавията не се познават")
         p.add_argument("--reports", nargs="*", help="справките от Счетоводство Плюс (файлове или папка)")
+        p.add_argument("--currency", help="валутата на сметката (GBP, USD…), когато не личи от извлечението или личи грешно")
         if name == "read":
             continue
         p.add_argument("--client", required=True, help="ЕИК на фирмата")
         p.add_argument("--clients", help="папката scheti-clients")
-        p.add_argument("--account", help="сметката на банката (5031)")
+        p.add_argument("--account", help="сметката на банката: 5031, с подсметка — 5042/1")
+        p.add_argument("--opening", help="сметка във валута: салдото в началото — ВАЛУТА:ЕВРО, например 12500.00:14980.25")
+        p.add_argument("--closing", help="сметка във валута: крайното салдо по банка, във валутата — за проверка, че нищо не липсва")
+        p.add_argument("--rates", help="сметка във валута: таблица с курсовете (дата и курс — колко единици валута за 1 евро), "
+                                       "когато сайтовете с курсовете не се отварят")
+        p.add_argument("--rate-source", choices=["kik", "ecb"], help="курсовете: kik — таблиците на БНБ (по подразбиране), ecb — ЕЦБ")
         p.add_argument("--folder", help="папката на банката (3.00)")
         p.add_argument("--number", help="номер на документа (само цифри; по подразбиране ГГГГММДД)")
         p.add_argument("--unclear", help="сметка за суми без документ и неясни: 489 или 498/3")
@@ -972,7 +1187,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     try:
         if args.command == "read":
-            st = S.read(args.statement, _read_json(args.columns) if args.columns else None)
+            st = S.read(args.statement, _read_json(args.columns) if args.columns else None, (args.currency or "").upper() or None)
             found, notes = load_reports(args.reports or [], args.statement)
             print("\n".join(S.describe(st) + [x for rep in found for x in R.describe(rep)] + notes + [""] + ask_missing(st, found)))
             return 1 if st["problems"] else 0

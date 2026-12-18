@@ -29,6 +29,12 @@ tables) and data-api.ecb.europa.eu (the ECB, the check).
 Add `--cache "<work>/scheti-clients/_rates"` to `rate` and `convert`. The
 tables read from kik-info.com are then kept, and the next run asks less.
 
+When the sites cannot be reached (in Claude's environment until the
+organization allows them), ask the accountant for a table of the rates — a date
+and a rate per row, how many units of the currency for one euro, from БНБ's or
+the ECB's site — and add `--rates "<file>"`: it is checked and used instead
+(`references/online-checks.md` §6).
+
 ## Workflow
 
 1. **What to convert.** Single amounts from the message, or a table. For a
@@ -81,7 +87,8 @@ tables read from kik-info.com are then kept, and the next run asks less.
 
 - Only the dates are sent, to kik-info.com and the ECB — no amounts, no names.
 - No connection: say so. Give the links for the day — kik-info.com's page and
-  БНБ's (`references/online-checks.md` §6) — instead of a rate from memory.
+  БНБ's (`references/online-checks.md` §6) — and ask for a table of the rates
+  (`--rates`), instead of a rate from memory.
 - Converting is not importing. For a file to import into Счетоводство Плюс
   use razhodi (foreign purchases), prihodi or protokoli: they take the rate
   the same way.

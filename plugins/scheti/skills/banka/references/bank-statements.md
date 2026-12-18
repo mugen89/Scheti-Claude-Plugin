@@ -14,6 +14,7 @@ November and December 2026 for three firms; those of two have gone through
 7. When the import stops
 8. Друга банка — a statement with other headings
 9. Not settled yet
+10. An account in a currency (вид 210)
 
 ## 1. The reports from Счетоводство Плюс
 
@@ -170,6 +171,8 @@ them.
 | `transfers` | transfers between the firm's own accounts: `paying` — booked with the statement of the account the money leaves; `here` — the ones that come in are booked too (§6) |
 | `rules` | what the accountant said for good: `when` (words of the row; small and capital letters are the same) and/or `iban`, optional `direction` (`in` / `out`), then `account`, `sub`, optional `operation` and `note` |
 | `comment_limit` | 180 |
+| `exchange` | currency sold or bought between the firm's accounts (§10): `account` — the euro account (5031), when the firm has more than one other bank account; optional `operation` (802) |
+| `opening` | an account in a currency, for one run, in the answers: its balance at the start — `"12500.00:14980.25"` (currency:euro) |
 
 A rule for a partner kept by партиди (4111, 4011) needs only the подсметка: it
 says whose the payment is, and the партида is still looked for.
@@ -185,8 +188,10 @@ payments); `operations` — where an
 operation goes: `account` and `sub` (with no `item`, the open партиди are
 found by the sum, else the oldest first), `item` (a code, an invoice number, or
 `$` — a new партида, at a supplier only),
-`lines` for several, `operation` for its code, `skip`; `settings` — any of the
-settings above, added to the saved ones.
+`lines` for several, `operation` for its code, `skip`; `eur` on a line — in an
+account in a currency, the euro the accountant gives it (a партида that is in
+no report, a currency deal the statement does not give the rate of); `settings`
+— any of the settings above, added to the saved ones.
 
 ## 6. Transfers between the firm's own accounts
 
@@ -258,8 +263,82 @@ compare the turnover with the bank's own.
 - **A supplier's invoice that is not found** waits on the same account; some
   offices book it as an advance (4011 with a new партида). The accountant says so
   in the answer.
-- **A bank account in another currency**: refused; the sums must be in euro.
+- **An account in a currency**: the open points of В-36 — §10.
 - **Which statement books an own transfer** is taken from the books seen so far
   (the paying account's); ask when a client does it otherwise.
 - Only one bank's own export has been read so far; a new bank's columns deserve
   a look (§8).
+
+## 10. An account in a currency (вид 210)
+
+From the QA's test of 17.12.2026: a statement in pounds (УниКредит, 16
+operations), booked by these rules, imported into a copy of the firm and
+compared with the manual booking — every sum to the cent (For_verification В-36).
+
+**How it is recognised.** The account's currency comes from the statement: the
+currency above the table, the column „Сметка“ („… GBP“), the amounts the bank
+names with their currency, the rate of a payment in another currency. `read`
+says which and why; `--currency` gives it when the file says it wrong. Kept with
+the account's settings (`accounts[IBAN].currency`, `--remember`).
+
+**What the account is.** In the program it is kept with quantities: the
+quantity is the currency (unit „бр.“), the value the euro — on the bank's
+account (504…, with a подсметка: `--account 5042/1`; the подсметка is found by
+the currency in its name, or by the bank documents) and on the partners kept in
+it: 4112, some 4011. The report of open партиди says which: a партида with a row
+„Цена: …[EUR/бр.]“ is kept in the currency. A partner kept in euro only (4111, a
+supplier booked in euro) is paid in euro.
+
+**What is needed besides the партиди:**
+| what | why |
+|---|---|
+| the balance of the account at the start of the statement, in the currency and in euro — „Аналитични обороти на сметка 5042“ with quantities up to the day before (recognised among the reports), or the two numbers (`--opening`) | the average price every payment is booked at |
+| the bank's closing balance in the currency (`--closing`) | some exports have no balance column: without it a missing row is not seen |
+| БНБ's rates: from kik-info.com, checked against the ECB; or the accountant's table (`--rates`: a date and a rate — how many units for one euro — per row; a weekend or holiday takes the last day before) | the euro of what comes in |
+
+The table is checked before it is used: a date twice with two rates, a rate that
+is no number, one that jumps more than 3% from the day before (a mistyped
+digit, a rate the other way round) — each stops the work. It cannot tell a right
+rate from a wrong one that looks right: the rates and their source go into the
+list.
+
+**The rules** (the QA's, 17.12.2026):
+- money in: Дт 504… — the currency ÷ БНБ's rate for the day, to the cent;
+- money out — payments, bank charges, currency sold: at the average price of
+  what the account holds — its balance in euro ÷ its balance in the currency
+  just before the статия, to 7 places — × the amount, to the cent. The program
+  does the same: 11 of 11 manual entries came out to the cent;
+- a партида closes at its own value: whole — what is left of it in euro; in part
+  — the currency × its price („Цена“ in the report); a credit note with a minus,
+  in the currency and in euro; what is paid over stays on the last партида, at
+  the day's rate;
+- a партида in euro paid in the currency: its euro, no quantity — within 3% the
+  payment closes it whole, the rest is the rate's;
+- the difference between the two sides: Дт 624 (a loss) or Кт 724 (a gain);
+- a sum without a партида (charges, an unclear sum, an advance) takes its share
+  of the bank's euro, so it makes no difference;
+- currency sold or bought (УниКредит: „FXS-FX,…,Deal Rate:0.86000000“): Дт 5031
+  — the amount ÷ the deal's rate, what the euro account got; Кт 504… at the
+  average price; the difference 624 / 724; operation 802. Booked with the
+  statement in the currency only — on the euro account's statement it is
+  skipped. Without the deal's rate in the row, the accountant gives the euro
+  (`eur` on the line);
+- operations: 411 from clients, 401 to suppliers, 621 charges, 802 currency.
+
+**The document.** Вид 210 „Банково извлечение във валута“, папка as the
+account's, dated the statement's last day; № ГГГГММ01, and every next one of the
+month +1 — after the last вид 210 of this account in the хронология or in the
+files made before. `--number` gives another. The comment is the bank's row, as
+in euro; the program takes it on вид 210 (QA, 17.12.2026).
+
+**The list** gets the sheet „Валута“: every статия's rate or average price, the
+euro on the bank's account, 624 / 724, the balance after it in the currency and
+in euro, and where the rate came from. `match` and `build` print the account
+before and after, what came in and went out in euro, and the differences.
+
+**Not settled yet (В-36 а–д):** which credit notes a payment takes when the bank
+names no invoice (all of the partner's, or those of the invoices paid — the
+script takes all, the accountant confirms); партиди from earlier years; the
+average price for every client, or the day's rate for some; the bank's closing
+balance as a required check; the document's number. The revaluation at the end
+of the month stays the accountant's, by hand in the program.

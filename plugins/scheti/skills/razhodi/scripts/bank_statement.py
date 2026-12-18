@@ -74,13 +74,32 @@ HEADINGS = {
     "person": ("задължено лице", "име на задълженото лице"),
     "period_start": ("начална дата", "период от", "от дата"),
     "period_end": ("крайна дата", "период до", "до дата"),
+    "original": ("сума във валута на операцията", "сума във валутата на операцията", "сума в оригиналната валута",
+                 "оригинална сума", "original amount"),
+    "account_name": ("сметка",),                 # УниКредит: the account's own name, its currency at the end („… GBP“)
 }
+EXACT_ONLY = {"account_name"}                    # „Сметка на наредителя“ is no account name
 FIELD_TITLES = {
     "value_date": "вальор", "date": "дата", "ref": "референция", "debit": "дебит", "credit": "кредит", "amount": "сума",
     "direction": "Дт/Кт", "currency": "валута", "name_in": "наредител", "name_out": "получател", "name": "контрагент",
     "iban_in": "IBAN наредител", "iban_out": "IBAN получател", "iban": "IBAN", "basis": "основание", "more": "пояснения",
     "kind": "вид операция", "balance": "салдо", "rate": "курс", "person": "задължено лице", "period_start": "период от",
-    "period_end": "период до"}
+    "period_end": "период до", "original": "сума във валутата на операцията", "account_name": "сметка"}
+EURO = "EUR"
+CURRENCIES = ("EUR", "BGN", "USD", "GBP", "CHF", "RON", "TRY", "PLN", "CZK", "HUF", "SEK", "NOK", "DKK", "JPY", "CNY",
+              "CAD", "AUD", "AED", "UAH", "RSD", "MKD")
+_CODES = "|".join(CURRENCIES)
+_AT_END = re.compile(rf"\b({_CODES})\s*$")                                    # „Фирма ООД GBP“
+_NAMED = re.compile(rf"(?<![\d.,])(\d+(?:[.,]\d{{1,2}})?)\s?({_CODES})\b")       # „209101.01 GBP“
+_RATE_TEXT = re.compile(rf"(\d+(?:[.,]\d+)?)\s*({_CODES})\s*/\s*({_CODES})")  # „0.816411 EUR / GBP“
+_DEAL = re.compile(r"Deal\s*Rate\s*:?\s*(\d+(?:[.,]\d+)?)", re.I)               # УниКредит: „FXS-FX,1234567,Deal Rate:0.8600“
+_SYNONYMS = {"ЕВРО": "EUR", "€": "EUR", "EURO": "EUR", "ЛВ": "BGN", "ЛВ.": "BGN", "ЛЕВА": "BGN", "BGL": "BGN"}
+
+
+def currency_code(text):
+    """The ISO code of a currency as a bank or an accountant writes it („евро“, „€“, „gbp“), or ""."""
+    t = clean(text).upper()
+    return _SYNONYMS.get(t, t if t in CURRENCIES else "")
 IBAN = re.compile(r"\b([A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30})\b")
 _TOTALS = re.compile(r"\b(общо|всичко|итого|оборот|салдо|total)\b", re.I)
 
@@ -119,7 +138,7 @@ def _fields_of(row):
     found, used = {}, set()
     for exact in (True, False):
         for field, names in _FOLDED.items():
-            if field in found:
+            if field in found or not exact and field in EXACT_ONLY:
                 continue
             for name in names:
                 hit = next((c for c, h in heads if c not in used and
@@ -241,7 +260,7 @@ def read_sheet(sheet, columns=None, name=""):
     if head is None:
         return None
     out = {"operations": [], "fields": fields, "header_row": head + 1, "iban": "", "currency": "", "start": None,
-           "end": None, "opening": None, "closing": None, "skipped": []}
+           "end": None, "opening": None, "closing": None, "skipped": [], "signs": {}, "own": {}}
 
     def cell(row, field):
         c = fields.get(field)
@@ -268,9 +287,14 @@ def read_sheet(sheet, columns=None, name=""):
                 if incoming is None:
                     out["skipped"].append((i + 1, "не се вижда дали е дебит или кредит"))
                     continue
-                _take_apart(op)
+                _currency_signs(op, cell(row, "account_name"), cell(row, "original"), cell(row, "rate"), out["signs"])
+                _take_apart(op)                                    # after: it drops „209101.01 GBP“ from the text
                 if not op["iban"]:
                     op["iban"] = find_iban(op["basis"])
+                if "iban_in" in fields and "iban_out" in fields:   # our side of a transfer is our account
+                    own = valid_iban(cell(row, "iban_out" if incoming else "iban_in"))
+                    if own:
+                        out["own"][own] = out["own"].get(own, 0) + 1
                 out["operations"].append(op)
                 continue
             if out["operations"] and not date and not amount and not _TOTALS.search(line):
@@ -295,7 +319,38 @@ def read_sheet(sheet, columns=None, name=""):
         m = re.search(r"\b(EUR|BGN|USD|GBP|CHF|RON|TRY)\b", line)
         if m and i <= head and not out["currency"]:
             out["currency"] = m.group(1)
+    if not out["iban"] and len(out["own"]) == 1:
+        out["iban"] = next(iter(out["own"]))
     return out
+
+
+def _currency_signs(op, account, original, rate, signs):
+    """What a row says of the account's currency, into signs {code: [why]}; the operation gets „original“ —
+    (amount, currency) when it was in another currency (a payment in euro into an account in pounds), with the
+    bank's rate: account currency for one of it — and „deal_rate“ (a currency sold: account currency for one euro)."""
+    add = lambda code, why: signs.setdefault(code, []).append(why)
+    m = _AT_END.search(clean(account))
+    if m:
+        add(m.group(1), f"колоната „Сметка“: „{clean(account)}“")
+    text = f"{op['kind']} {op['basis']}"
+    for amount, code in _NAMED.findall(text):
+        if _amount(amount) == op["amount"]:                        # the bank names the amount itself, in its currency
+            add(code, f"„{amount} {code}“ в операцията")
+    op["original"], op["bank_rate"] = None, None
+    paid, m = _amount(original), _RATE_TEXT.search(clean(rate))
+    if paid and m:
+        r, first, second = _amount(m.group(1)), m.group(2), m.group(3)
+        for theirs, ours in ((first, second), (second, first)):    # which way the bank wrote it: the amounts say
+            if r and abs(abs(paid) * r - op["amount"]) <= Decimal("0.011"):
+                op["original"], op["bank_rate"] = (abs(paid), theirs), r
+                add(ours, f"курсът „{clean(rate)}“")
+                break
+            if r and abs(op["amount"] * r - abs(paid)) <= Decimal("0.011"):
+                op["original"], op["bank_rate"] = (abs(paid), theirs), (1 / r).quantize(Decimal("0.0000001"))
+                add(ours, f"курсът „{clean(rate)}“")
+                break
+    m = _DEAL.search(text)
+    op["deal_rate"] = _amount(m.group(1)) if m else None
 
 
 def _signed(cell, row):
@@ -326,9 +381,12 @@ def _balances(ops, newest_first):
     return agree, checked
 
 
-def read(paths, columns=None):
-    """One or more statement files of one bank account as a single list, oldest first."""
+def read(paths, columns=None, currency=None):
+    """One or more statement files of one bank account as a single list, oldest first. `currency`: the account's
+    currency as the accountant says it (else it is read from the file: a currency column, the lines above the table,
+    the account's name, the amounts the bank names with their currency, the rate of a payment in another currency)."""
     result = {"operations": [], "accounts": [], "files": [], "start": None, "end": None, "problems": [], "notes": []}
+    signs = {}
     seen, twice = {}, 0
     for no, path in enumerate([paths] if isinstance(paths, str) else paths):
         name = os.path.basename(path)
@@ -364,6 +422,10 @@ def read(paths, columns=None):
                 result["notes"].append(f"{name}: от началното до крайното салдо излиза")
         for row, why in part["skipped"]:
             result["problems"].append(f"{name}, ред {row}: {why}")
+        for code, why in part["signs"].items():
+            signs.setdefault(code, []).extend(f"{name}: {w}" for w in why)
+        if part["currency"]:
+            signs.setdefault(part["currency"], []).insert(0, f"{name}: над таблицата")
         if newest_first:
             ops = ops[::-1]
         for op in ops:
@@ -398,13 +460,39 @@ def read(paths, columns=None):
     if len(result["accounts"]) > 1:
         result["problems"].append("файловете са за различни сметки: " + ", ".join(result["accounts"]) +
                                   " — за всяка банкова сметка се прави отделен файл за импорт")
-    currencies = {op["currency"].upper() for op in result["operations"] if op["currency"]} or \
-        {f["currency"] for f in result["files"] if f["currency"]}
-    if currencies - {"EUR", "ЕВРО", "€"}:
-        result["problems"].append(f"сметка във валута ({', '.join(sorted(currencies))}): сумите трябва да са в евро — "
-                                  "банка във валута още не се прави с това умение")
+    for op in result["operations"]:
+        code = currency_code(op["currency"])
+        if code:
+            signs.setdefault(code, []).append(f"колоната „валута“: „{op['currency']}“")
+    result["currency"], result["currency_signs"] = _account_currency(signs, currency, result["problems"])
     result["total_in"], result["total_out"] = _sums(result["operations"])
     return result
+
+
+def _account_currency(signs, given, problems):
+    """(the account's currency, why so): what the accountant said, else what the file shows; euro when nothing in it
+    names another currency. Signs of two currencies stop the work until the accountant says which — pounds must
+    never be booked as euro."""
+    said = currency_code(given) if given else ""
+    if given and not said:
+        raise E.InputError(f"валута „{given}“: не я познавам ({', '.join(CURRENCIES)})")
+    seen = {code: why for code, why in signs.items() if code}
+    if said:
+        other = {c: w for c, w in seen.items() if c != said}
+        if other:
+            problems.append(f"казано е, че сметката е в {said}, а извлечението показва {', '.join(other)} ("
+                            + "; ".join(w[0] for w in other.values()) + ") — проверете файла")
+        return said, ["казано от счетоводителя"]
+    if len(seen) > 1:
+        problems.append("не личи в каква валута е сметката: " + "; ".join(f"{c} — {w[0]}" for c, w in seen.items())
+                        + " — кажете валутата (--currency)")
+        return "", [w[0] for w in seen.values()]
+    if seen:
+        code, why = next(iter(seen.items()))
+        if code == "BGN":
+            problems.append("сметка в лева: от 2026 г. сметките са в евро — за извлечение отпреди 2026 г. това умение не е готово")
+        return code, list(dict.fromkeys(why))[:3]
+    return EURO, []
 
 
 def _sums(ops):
@@ -416,7 +504,9 @@ def describe(st):
     """What was read, for the conversation."""
     ops = st["operations"]
     out = [f"Извлечение: {', '.join(f['file'] for f in st['files'])}",
-           f"  Сметка: {', '.join(st['accounts']) or 'IBAN не е намерен във файла'}",
+           f"  Сметка: {', '.join(st['accounts']) or 'IBAN не е намерен във файла'}"
+           + (f", валута {st['currency']} ({'; '.join(st['currency_signs'])})" if st.get("currency") and st["currency"] != EURO else
+              "" if st.get("currency") else ", валутата не личи"),
            f"  {len(ops)} операции, {E.fmt_date(ops[0]['date'])}–{E.fmt_date(ops[-1]['date'])}"]
     for title, incoming, total in (("Постъпления", True, st["total_in"]), ("Плащания", False, st["total_out"])):
         out.append(f"  {title}: {sum(1 for op in ops if op['incoming'] is incoming)} за {E.money(total)}")

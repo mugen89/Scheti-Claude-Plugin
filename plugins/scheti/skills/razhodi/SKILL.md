@@ -64,6 +64,11 @@ Run `inspect_input.py`.
 
 A PDF or a photo of invoices has no table: read them yourself and write the
 documents JSON directly (`references/json-format.md`), then continue at step 4.
+**Check the buyer on every invoice**: it must be the client — its name and ЕИК
+under „Получател“ / „Купувач“. An invoice issued to a natural person or to
+another firm (a shop's invoice to an employee) does not go into the client's
+file: leave it out, list it, and ask (F-0002, the QA, 18.12.2026). For a cash
+payment look at the receipt too (step 3).
 
 ### 2. The client
 
@@ -94,7 +99,13 @@ as the accounting date, a treatment that looks wrong). For any other source, ask
   program's name (`operations.py propose`); the diary text (к.8, ≤30
   characters — it goes to НАП as written): one text, or a short description
   per document (`references/operation-codes.md`);
-- cash account and cash operation code, if there are cash purchases;
+- cash account and cash operation code, if there are cash purchases. **Paid in
+  cash only when the receipt shows it** (the касова бележка says „в брой“): an
+  invoice that says „в брой“ but was paid by card (a POS slip, „карта“ on the
+  receipt) gets no cash статия — the payment goes through the bank. Ask when
+  only the invoice is given (F-0006, the QA, 18.12.2026). A РКО paid straight
+  from the cash is booked against 5011 itself (`payable`), without a payment
+  статия;
 - accounting date: the tax period (the converters' default for purchases) or the document date;
 - **the ДДС третиране** of lines the source does not decide — read
   `references/purchases-diary.md` and propose per group of lines with the
@@ -237,6 +248,7 @@ with `feedback.py add` (`references/interaction.md` §7).
 
 - **The other skills**:
   - banka — the bank statement: payments that close these invoices;
+  - statii — a мемориален ордер (вид 800), outside the дневници;
   - eik-check — only check the partners of a file;
   - valuta — convert amounts between currencies;
   - klienti — the clients worked with, and their Сметкоплан;

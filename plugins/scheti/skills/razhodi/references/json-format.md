@@ -19,7 +19,7 @@ so you can keep notes in it.
 {
   "format": "scheti-documents/1",
   "kind": "sales",
-  "company": {"eik": "201654603"},
+  "company": {"eik": "123456786"},
   "settings": {"accounting_date": "tax_period"},
   "documents": [ ... ]
 }
@@ -119,9 +119,13 @@ with `settings.uppercase_names: false`). A кредитно известие wit
 amounts is written negative (warning). A foreign supplier — not Bulgarian by its
 ДДС №, or `bulgarian: false` — gets only the header row and the statement
 (gross, no 4531, no diary) while `settings.foreign_header_only` is on; see
-`open-questions.md`. A Bulgarian supplier's invoice or note in the diary whose
-number has letters is an error in `build.py`: Счетоводство Плюс refuses it
-(`settings.strict_numbers`, `profile-format.md`).
+`open-questions.md`. A Bulgarian partner's document number is exactly 10
+digits in `build.py` — in the diary and outside it: a shorter one gets leading
+zeros („1234“ → „0000001234“), any other is an error, with the number's digits
+proposed; Счетоводство Плюс refuses them (`settings.strict_numbers`,
+`profile-format.md`). A payable account of the cash or a bank (`5011` — a РКО
+paid straight from the cash) is written without sub-account and partida, and
+without a second payment статия.
 
 ## Protocol document
 

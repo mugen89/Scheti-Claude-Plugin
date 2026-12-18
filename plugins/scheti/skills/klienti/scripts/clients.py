@@ -2,16 +2,16 @@
 """clients — the clients worked with: who they are, what was converted, their Сметкоплан.
 
     python clients.py list                                   # every client in scheti-clients/
-    python clients.py show 201654603                         # one client: profile, conversions, accounts, Сметкоплан
-    python clients.py chart 201654603 --file smetkoplan.xlsx # keep the client's Сметкоплан (chart of accounts)
-    python clients.py chart 201654603 --file smetkoplan.xlsx --account-col A --name-col B --first-row 2
-    python clients.py name 201654603 "Примерна фирма ООД"    # the client's name, when no import file gives it
+    python clients.py show 123456786                         # one client: profile, conversions, accounts, Сметкоплан
+    python clients.py chart 123456786 --file smetkoplan.xlsx # keep the client's Сметкоплан (chart of accounts)
+    python clients.py chart 123456786 --file smetkoplan.xlsx --account-col A --name-col B --first-row 2
+    python clients.py name 123456786 "Примерна фирма ООД"    # the client's name, when no import file gives it
 
 Everything is kept in the user's working folder, one folder per client ЕИК
 (the ЕИК is the BULSTAT line of every import file — clients never mix):
 
     scheti-clients/
-      201654603/
+      123456786/
         profile.json        the client's settings and decisions (profile-format.md)
         history.jsonl       one line per import file build.py wrote: kind, documents,
                             ledger totals, the accounts it booked, what was unusual

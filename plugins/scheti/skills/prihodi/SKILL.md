@@ -223,6 +223,7 @@ with `feedback.py add` (`references/interaction.md` §7).
 
 - **The other skills**:
   - banka — the bank statement: payments that close these invoices;
+  - statii — a мемориален ордер (вид 800), outside the дневници;
   - eik-check — only check the partners of a file;
   - valuta — convert amounts between currencies;
   - klienti — the clients worked with, and their Сметкоплан;
