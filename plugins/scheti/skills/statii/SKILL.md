@@ -123,7 +123,7 @@ In Bulgarian and briefly: where the `.txt` and the review are; the document —
 the accountant decided this month. Then:
 „Първо импортирайте в копие на фирмата. Ако импортът спре, кажете ми на коя
 статия и какво пише. Преди нов опит изтрийте частично импортирания документ —
-иначе статиите се дублират.“
+иначе импортът спира на него с „Дублиран документ“.“
 
 After the import, the next month's reports show the document: compare the
 balances with the review's „Салда“ when the accountant sends them.

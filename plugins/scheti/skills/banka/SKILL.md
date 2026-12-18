@@ -211,7 +211,7 @@ In Bulgarian and briefly:
    earlier file for the same month, a new партида at a supplier;
 6. „Първо импортирайте в копие на фирмата. Ако импортът спре, кажете ми на коя
    статия и какво пише. Преди нов опит изтрийте частично импортирания документ —
-   иначе статиите се дублират.“ The статия's number is the column „Статия“ of the
+   иначе импортът спира на него с „Дублиран документ“.“ The статия's number is the column „Статия“ of the
    list; „№“ is the operation in the statement.
 
 ### 8. After the import

@@ -1,6 +1,6 @@
 {
   "name": "scheti",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Продажби, покупки, протоколи за самоначисляване, банкови извлечения (и във валута) и мемориални ордери от Excel, CSV, TXT и експорти на други програми (вкл. AI Accounting) → файл за импорт в Счетоводство Плюс (BMScety V3.0, Windows-1251), с дневник продажби и дневник покупки, закриване на партидите, преглед в Excel, проверка на контрагенти, валута и памет за клиентите. Skills: prihodi, razhodi, protokoli, banka, statii, eik-check, valuta, klienti, obratna-vrazka, pomosht.",
   "author": {
     "name": "mugen89",

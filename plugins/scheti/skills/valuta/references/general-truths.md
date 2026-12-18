@@ -286,13 +286,30 @@ in the client's chart of accounts.
   of the client (the profile), and every new partner on that account gets it.
 - **ASubSm**: a number above 0 is an existing sub-account's code. Otherwise it
   holds the type letters, optionally followed by a unit of measure (up to 6
-  letters). It is ignored when the account has no sub-accounts.
+  letters). It is ignored when the account has no sub-accounts. **Letters only
+  on a partner's account** (401, 411…): the program's manual says the import
+  adds new sub-accounts only for partners. Any other sub-account (goods,
+  expenses, a bank account in a currency) must exist and is given by its code.
 - **PNomer**, for a sub-account kept in batches (партидна):
   - a number above 0 is the batch code;
   - `#text` is the batch with that name, found or created, for example `#3201`;
-  - `$` lets the program name the batch. The converters write `$`.
+  - `$` lets the program name the batch after the document, „<номер>/<дата>“
+    (the program's import log). The converters write `$`.
 
   It is ignored for a sub-account without batches.
+
+  **`#text` is the risky one.** The text must be the партида's name exactly as
+  the program keeps it — for an invoice, „<номер>/<дата>“ with the number as
+  the invoice was imported, all its digits. When no партида has the name, the
+  import opens a new one under that text, reports the статия „O.K.“, and only
+  its log names the new партида („Нови Партиди“, `import-file.md`). The office's
+  hand-made payment files of 2022–2023 show both sides:
+  - every payment written with the invoice's 10-digit number closed its
+    invoice — more than 1,700 of them;
+  - all 56 that opened a new партида instead had a number of another length.
+
+  So `banka` closes a партида by its code from the current report, never by
+  name.
 
 The type letters. The first letter is the side: `A` активна, `P` пасивна, `*`
 активно-пасивна. The second letter:

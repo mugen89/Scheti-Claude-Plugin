@@ -2348,7 +2348,9 @@ def read_import_file(data):
     else:
         problems.append("вторият ред не е „BULSTAT=…“")
     body = lines[2:]
-    while body and body[-1] == "":
+    pipe_tail = 0                                   # lines of only „|“ after the „0“: the office's Excel
+    while body and not body[-1].strip(" \t|"):      # templates end so, and Счетоводство Плюс imported
+        pipe_tail += 1 if body[-1].strip() else 0   # those files to the last статия (its logs, 2022–2023)
         body.pop()
     if body and body[-1] == "0":
         body.pop()
@@ -2372,7 +2374,8 @@ def read_import_file(data):
                            "name": f[7] if len(f) > 7 else ""}
             continue
         tag = f[2] if len(f) > 2 else ""
-        if tag == "Prod":
+        upper = tag.upper()                         # the specification names the row „PROD“
+        if upper == "PROD":
             start = 7 if v2 else 8
             vals = {}
             if not v2 and len(f) > 7 and f[7]:
@@ -2382,7 +2385,7 @@ def read_import_file(data):
                 if idx < len(f) and f[idx]:
                     vals[col] = parse_amount(f[idx])
             d["prod"] = {"vid": f[3], "ddsvid": f[4], "diff": f[5] if len(f) > 5 else "", "values": vals}
-        elif tag in ("POK", "Pok"):
+        elif upper == "POK":
             vals = {}
             off = 0 if tag == "POK" and not v2 else -1
             if off == 0 and len(f) > 6 and f[6]:
@@ -2392,7 +2395,7 @@ def read_import_file(data):
                 if i < len(f) and f[i]:
                     vals[col] = parse_amount(f[i])
             d["pok"] = {"vid": f[3], "ddsvid": f[4], "diff": f[5] if len(f) > 5 else "", "values": vals}
-        elif tag == "STTV":
+        elif upper == "STTV":
             d["sttv"] = {"code": f[3] if len(f) > 3 else "", "comment": "|".join(f[4:]) if len(f) > 4 else ""}
             for st in d["statements"]:
                 if st["no"] == f[1]:
@@ -2419,6 +2422,9 @@ def read_import_file(data):
                                 f"Дт {dsum} ≠ Кт {ksum}")
             d["statements"].append(st)
     out["protocol_numbers"], out["remarks"] = None, []
+    if pipe_tail:
+        out["remarks"].append(f"след реда „0“ има {pipe_tail} реда само с „|“ — Счетоводство Плюс ги пропуска "
+                              "(така завършват файловете от шаблоните в Excel)")
     for d in out["documents"]:
         if d["sttv"] is None or d["prod"] is not None or d["pok"] is not None:
             continue

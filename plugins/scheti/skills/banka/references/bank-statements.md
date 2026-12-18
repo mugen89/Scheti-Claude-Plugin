@@ -214,7 +214,7 @@ skill, is left out whatever the setting. One operation can go the other way:
 
 The entries before the one it stopped at are already in the program. **Delete
 the partly imported document first**, then import the whole file again;
-otherwise those entries are doubled.
+otherwise the import stops at it with „Дублиран документ“ (В-39).
 
 | what the program says | why | what to do |
 |-----------------------|-----|------------|
@@ -223,6 +223,7 @@ otherwise those entries are doubled.
 | a missing подсметка | the import cannot open it | open it by hand in the сметкоплан (or choose another account), then import again |
 | „Невъведена счетоводна операция“ in a booked entry | the client's program has no such code; „За уточняване“ is not 915 everywhere | ask for the code, put it in `unclear.operation` or in the answer |
 | „Прекратен поради грешка“ at the very last entry | a file without its closing `0` — one made by hand | build it with `bank.py` |
+| „Дублиран документ“ | the document is already in the program: an earlier attempt imported it, whole or in part | delete it in the program, then import the whole file again |
 
 Before a client's first file: import it in a copy of the firm. And when the month
 was already booked by hand, the program does not see a duplicate if the number

@@ -143,7 +143,7 @@ def parse(raw):
     head = lines[0] if lines else ""
     bulstat = lines[1][8:] if len(lines) > 1 and lines[1].startswith("BULSTAT=") else ""
     body = lines[2:]
-    while body and body[-1] == "":
+    while body and not body[-1].strip(" \t|"):     # lines of only „|“ after the „0“ (Excel templates)
         body.pop()
     if body and body[-1] == "0":
         body.pop()
@@ -157,10 +157,10 @@ def parse(raw):
             d = by_seq[f[0]] = {"seq": f[0], "lines": [(("H", "", 1), f)]}
             docs.append(d)
             continue
-        tag = f[2] if len(f) > 2 else ""
-        if tag == "Prod":
+        tag = (f[2] if len(f) > 2 else "").upper()     # „Prod“, and „PROD“ as in the specification
+        if tag == "PROD":
             base = ("PROD", "")
-        elif tag in ("POK", "Pok"):
+        elif tag == "POK":
             base = ("POK", "")
         elif tag == "STTV":
             base = ("STTV", "")

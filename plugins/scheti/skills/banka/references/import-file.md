@@ -14,6 +14,11 @@ checked against it; a hand edit breaks what the checks guarantee.
 - Documents, then a last line `0` (no line break after it).
 - Fields are separated by `|`; amounts use a decimal comma, no thousands
   separator, no trailing zeros (`1200`, `1200,5`); an empty slot is nothing.
+- Files made by hand or by other programs may differ. Счетоводство Плюс
+  imported the office's files of 2022–2023 with a decimal dot, and with lines
+  of only `|` after the `0` (the end of the office's Excel templates); its
+  logs show every статия. The specification names the sales diary row `PROD`,
+  in capitals. `check_import.py` reads all three.
 
 ## One document
 
@@ -31,8 +36,9 @@ Every row of a document starts with its sequence number (1, 2, 3… in the file)
 счетоводна дата | folder | counterparty name |
 
 **Statement** (статия): seq | statement no. (1, or 2 for the cash payment) |
-operation code | then blocks of 5: `D`/`K`+account | sub | marker | amount |
-quantity. Debits must equal credits.
+operation code | then blocks of 5: `D`/`K`+account (at most 6 characters) |
+sub | marker | amount | quantity. Debits must equal credits. The sub and the
+marker (партида) are explained in `general-truths.md` §7.
 
 - Sales: `D411` (gross) against one `K7xx` per revenue account + `K4532` (VAT).
 - Purchases: one `D6xx/3xx` per expense account + `D4531` (VAT with credit
@@ -132,6 +138,31 @@ for unreadable Cyrillic), unbalanced statements, rows that do not split into
 Счетоводство Плюс stopping at the **last** statement with „Прекратен поради
 грешка“ and no reason is the missing closing `0`, not that statement: the
 accountants lost time changing its партида, operation and account before
-finding it. A file made or edited by hand: check it before the import. With `--compare`
+finding it.
+
+„Дублиран документ“: a document of the file is already in the program,
+imported before. The import stops at the first such document and imports none
+after it — the program's manual says so, and the user has seen it (В-39). Before
+a new attempt, delete that document in the program, or leave it out of the
+file.
+
+A file made or edited by hand: check it before the import. With `--compare`
 it shows the first lines where two files differ — useful against a file the web
 application wrote for the same source.
+
+**The program's import log.** After an import Счетоводство Плюс gives a text
+file, `Import_<дата>.txt` (in the office's folders it lies beside the imported
+file). The program's manual says it holds the number of documents booked and
+the documents it could not read, with the reason, and asks you to check that
+number against the file: `check_import.py` prints „документи: N“. Its lines:
+the file's path, „Начало: …“, one line per статия — `Док. No: N,Статия: M O.K.
+ID = …` — and „Край: …“. When a статия opened a партида, its line goes on with
+`Нови Партиди: См.:<сметка>,ПодСм.:<код>,П.№:<код>, Име: <име>`. Ask for it
+after an import that matters:
+- every статия should be O.K.;
+- a sales or purchases file opens a партида for each invoice
+  („<номер>/<дата>“);
+- a file that only closes партиди — a bank statement, an offset — should open
+  none, apart from the advances the accountant chose to book so. Any other
+  „Нови Партиди“ line there is a payment that found no invoice and now waits
+  on a партида of its own.
