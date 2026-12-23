@@ -51,20 +51,25 @@ result) and the ведомост.
      and where last year's result was moved to (ВО-10);
    - where the file is.
 4. **The answers** go into the client's file as `equity_rules`
-   (`equity.md` §6); build again. Record every correction and decision
+   (`equity.md` §6): written by you, or taken from the rows the accountant chose
+   in „Движения“ (step 6). Build again. Record every correction and decision
    (`workflow.md` §6).
 5. **Hand over**, in Bulgarian and briefly:
    - where the workbook is, and its sheets in one line;
    - the checks, and what is left for the accountant to confirm;
+   - if they change something in the workbook: „Върнете ми я — избраното става
+     правило на клиента.“ (`workflow.md` §8);
    - the workbook holds the client's books: send it only to whom may see them;
    - one line inviting feedback: „Ако нещо в отчета не е както трябва — кажете
      ми какво и защо; записвам го за разработчика.“
+6. **The workbook comes back** (`workflow.md` §8): after the ГФО of the same
+   date, with `--checked`.
 
 ## References
 
 | file | read it for |
 |---|---|
-| `references/workflow.md` | the common part: exports, the script, the questions, the client's file and history, feedback, the rules |
+| `references/workflow.md` | the common part: exports, the script, the questions, the client's file and history, feedback, the rules, the report given back (§8) |
 | `references/equity.md` | the ОСК: the columns, the rows, the movements, the thousands, the client's rules |
 | `references/outputs.md` | the client's file (§4) and its history (§6) |
 | `references/balance-sheet.md` | the баланс, whose section А the columns are |

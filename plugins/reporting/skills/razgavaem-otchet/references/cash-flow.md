@@ -58,7 +58,8 @@ account prefix, then the direction). The client's own rules come first. The
 typical lines include:
 - suppliers, customers and VAT go to А-1;
 - staff, their taxes and their social security go to А-3;
-- interest and bank fees go to А-4;
+- bank fees go to А-4, and so does the interest on loans and leasing until
+  the client's rule says В-4;
 - exchange differences go to А-5;
 - income tax goes to А-6;
 - non-current assets paid directly, and assets sold (705), go to Б-1;
@@ -69,8 +70,22 @@ A rule marked „to check“ is asked about (the sheet „Контроли“). 
 that depend on what the payment was for include:
 - an advance given (402), which may be for a non-current asset;
 - a partner loan through 429 or 493;
-- 499 („other creditors“), which is sometimes a loan;
-- dividends, in В-4 or А-7.
+- 499 („other creditors“), which is sometimes a loan.
+
+**What СС 7 leaves to the firm** is asked once per client, when it has such
+flows, and the answer goes into the client's file (§8). Its т. 8 lets the
+interest and the dividends stand in either activity. The example at the end of
+the standard only shows how it may be applied:
+
+| the question | now | in the example of СС 7 |
+|---|---|---|
+| the interest on loans and leasing (621) | А-4 | В-4 |
+| the dividends paid (425, 12x) | В-4 | А-7 |
+| the VAT of the invoices for non-current assets (§4) | Б-1, with the asset | А-1, with the trade partners |
+
+Ask the three in one message, each with both options. The приложение към ГФО
+describes the ОПП by the lines the client's flows are on, so the answers are
+its text too.
 
 An entry with several accounts on both sides is one flow per cash line, with
 all its counter-accounts named. When they all go to one line, it is that line.
@@ -83,12 +98,13 @@ was for a non-current asset. So a supplier's payments in the period are split
 by what its invoices of the period were for:
 - **Б-1**, up to its invoices for non-current assets: the debits to the
   accounts that the баланс puts in section „Б. Нетекущи активи“, with their
-  share of the VAT;
+  share of the VAT. When the client's file says that the VAT stands apart
+  (`cash_flow_asset_vat` А-1, §8), only the asset is in Б-1;
 - **В-5**, up to its invoices on 159: a lease's principal;
 - **А-1**, the rest.
 
 A customer's receipts are split the same way. Up to its invoices for assets
-sold (705, with the VAT), they go to Б-1.
+sold (705, with the VAT unless it stands apart), they go to Б-1.
 
 Every such split is listed for the accountant to confirm. What the invoices of
 the period cannot show is the accountant's to give as an amount (§8):
@@ -133,9 +149,11 @@ its own, in В-3 (loans received or repaid). Only with it does Г equal Е − �
 | Баланс | the баланс's lines, the source of Д and Е |
 | Контроли, Списъци, Указания | the checks, the drop-down's list, the guide |
 
-Changing a „Ред“ moves the amount and recalculates both forms. The new choice
-does not become the client's rule by itself. Tell Claude, and it goes into the
-client's file.
+Changing a „Ред“ moves the amount and recalculates both forms. The choice stays
+in that workbook until the workbook is given back (`workflow.md` §8). Then it
+becomes the client's rule, or the client's amounts when one partner's flows are
+put on several lines. Last year's ОПП typed in the yellow columns goes into the
+client's file the same way.
 
 ## 8. The client's rules and amounts
 
@@ -144,8 +162,10 @@ In `reporting.json` (`outputs.md` §4):
 ```json
 "cash_flow_rules": [
   {"account": "499", "line": "В-3", "note": "заем от свързано лице"},
-  {"account": "401", "partner": "Доставчик Машини ООД", "direction": "плащане", "line": "Б-1"}
+  {"account": "401", "partner": "Доставчик Машини ООД", "direction": "плащане", "line": "Б-1"},
+  {"account": "621", "line": "В-4", "note": "лихвите са във финансовата дейност"}
 ],
+"cash_flow_asset_vat": "А-1",
 "dates": {
   "2026-12-31": {
     "cash_flow_parts": [
@@ -163,7 +183,10 @@ In `reporting.json` (`outputs.md` §4):
 - `cash_flow_rules`: an account (prefix), optionally one partner of it and a
   direction (`постъпление`, `плащане` or ±), and the line. A rule wins over the
   typical one. A rule for a partner also turns off that partner's split by
-  invoices.
+  invoices. A rule that repeats the typical line („621“ → А-4) says that the
+  accountant confirmed it, and the question is not asked again.
+- `cash_flow_asset_vat`: the VAT of the invoices for non-current assets, `Б-1`
+  with the asset or `А-1` with the trade partners.
 - `dates.<date>.cash_flow_parts`: amounts. Up to `amount` of the partner's
   flows on the account go to the line, and the rest follows the rules.
 - `dates.<end of last year>.cash_flow`: last year's ОПП, `in` and `out` per

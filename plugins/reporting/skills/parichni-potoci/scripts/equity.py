@@ -13,7 +13,7 @@ account belongs to the column its balance rule puts it on. The rows:
   11, 13
        the balances at the end — which must be the баланс's: each column is checked.
 In thousands, each column is rounded by the largest remainder so that it ends on the баланс's thousands,
-with row 6 fixed at the ОПР's.
+with row 6 fixed at the ОПР's; a report the accountant checked keeps its own (checked.py).
 
 The workbook „Собствен капитал … .xlsx“: ОСК (in thousands), ОСК (EUR) — the movements added up with
 formulas, Движения — every movement with its row as a drop-down, Баланс, ОПР, Контроли, Списъци, Указания.
@@ -28,6 +28,7 @@ from decimal import Decimal
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
 import books  # noqa: E402
+import checked as CH  # noqa: E402
 import report as R  # noqa: E402
 import rounding  # noqa: E402
 import sheets as S  # noqa: E402
@@ -74,7 +75,7 @@ def column_of(model, account, columns):
     data, client = model["data"], model["client"]
     acc = model["accounts"].get(account) or {}
     side = ST.side_of(acc.get("closing") or acc.get("opening") or Decimal(-1))
-    r = ST.balance_rule(data["balance_rules"], account, side, "", client["balance_rules"])
+    r = ST.balance_rule(data["balance_rules"], account, side, "", client["balance_rules"], model["names"].get(account, ""))
     if r is None:
         return None
     return columns.get(r["target"])
@@ -131,19 +132,34 @@ def compute(model, data_folder=None):
     for m in moves:
         if m["row"] in ATOMS:
             eur[(m["row"], m["column"])] += m["signed"]
-    k = {}
+    k, rounded = {}, []
     for code in codes[:-1]:
         items = [(row, eur[(row, code)] / THOUSAND) for row in ATOMS]
         total = k_close[code] - k_open[code]
         if code == result_col:
             total -= k_result
-        k.update({(row, code): v for row, v in rounding.largest_remainder(items, total).items()})
+        moved, left = rounding.movements(items, total, "10", "10")
+        if left:
+            rounded.append((code, left))
+        k.update({(row, code): v for row, v in moved.items()})
     for m in moves:
         if m.get("check") and m["row"] != NONE:
             notes.append(m)
-    return {"columns": d["columns"], "rows": d["rows"], "moves": moves, "eur": eur, "k": k,
+    calc = {"columns": d["columns"], "rows": d["rows"], "moves": moves, "eur": eur, "k": k,
             "opening": opening, "closing": closing, "k_open": k_open, "k_close": k_close,
-            "result": result, "k_result": k_result, "result_col": result_col, "notes": notes}
+            "result": result, "k_result": k_result, "result_col": result_col, "notes": notes, "rounded": rounded}
+    k.update(CH.cells(model, "equity", *made_of(calc)))
+    return calc
+
+
+def made_of(calc):
+    """What the form is made of: [(key, exact, thousands)] of the movements' cells, key = (row, column), and of what is
+    taken from the баланс and the ОПР."""
+    codes = [c["code"] for c in calc["columns"]][:-1]
+    amounts = [((row, col), calc["eur"][(row, col)], calc["k"][(row, col)]) for col in codes for row in ATOMS]
+    taken = [((row, col), x[col], k[col]) for row, x, k in (("1", calc["opening"], calc["k_open"]),
+                                                            ("13", calc["closing"], calc["k_close"])) for col in codes]
+    return amounts, taken + [(("6", calc["result_col"]), calc["result"], calc["k_result"])]
 
 
 def _move(ref, account, counter, side, amount, column, rules, dr, kr):
@@ -379,6 +395,11 @@ def _checks(bk, calc, cells, cells_k):
         remarks.append({"group": "за потвърждение", "ok": None, "text":
                         "резултатът от миналата година, прехвърлен към натрупания (123 → 122 / 121), е в ред 10 "
                         "„Други изменения“; някои го показват в ред 7 (ВО-10)"})
+    texts = {c["code"]: c["text"] for c in calc["columns"]}
+    for code, by in calc["rounded"]:
+        remarks.append({"group": "ОСК", "ok": None, "text": f"„{texts[code]}“: движение няма, а балансът закръглява сумата на "
+                        f"{calc['k_open'][code]} и {calc['k_close'][code]} хил. — разликата от {abs(by)} хил. е в ред 10, само в хиляди"})
+    remarks += CH.check(m, "equity", CH.cell_figures(*made_of(calc)))
     total = calc["columns"][-1]["code"]
     rows = sorted({x["row"] for x in calc["moves"] if x["row"] in ATOMS})
     headline = [f"ОСК: собствен капитал {S.fmt(calc['opening'][total])} → {S.fmt(calc['closing'][total])} "

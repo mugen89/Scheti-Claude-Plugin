@@ -1,9 +1,10 @@
 # The outputs, the client's file and its history
 
 `scripts/report.py` writes three main files for a client and a date, from the
-same model, and four separate reports when they are asked for (§7). Every
-figure comes from the books and the client's file; nothing is typed. The files
-hold the client's books: they stay in the accountant's folder.
+same model, four separate reports when they are asked for (§7) and two yearly
+ones from a checked ГФО (§9). Every figure comes from the books and the client's
+file; nothing is typed. The files hold the client's books: they stay in the
+accountant's folder.
 
 ## Contents
 1. „Отчети … .xlsx“ — the forms
@@ -13,6 +14,8 @@ hold the client's books: they stay in the accountant's folder.
 5. Reading the workbook back
 6. The client's history and the feedback
 7. The separate reports
+8. The checked reports (reporting-checked.json)
+9. The yearly reports (annual.json)
 
 ## 1. „Отчети … .xlsx“ — the forms
 
@@ -22,6 +25,8 @@ hold the client's books: they stay in the accountant's folder.
 - **„Изчисления“**: every line — the accounts and partners it is made of, the
   exact sum, the thousands, the rounding correction. The thousands are rounded
   by the largest remainder, so that the lines add up to the totals (ВО-01).
+  When the accountant rounded otherwise in a workbook given back (§8), the
+  thousands are theirs.
 - **„Контроли“**: the outcome of the checks (`controls.md`).
 - **„Данни“**: the firm, the period, the files, and the figures for the category
   (the asset sum, the net revenue; the staff count is not in the books).
@@ -95,7 +100,8 @@ made on the first `--save`.
   "dates": {
     "2026-12-31": {
       "allocations": [{"account": "159", "target": "П-В-8", "amount": "12000.00"}],
-      "over1": {"П-В-2": "8000.00"}
+      "over1": {"П-В-2": "8000.00"},
+      "currency": "EUR"
     },
     "2025-12-31": {
       "opr": {"П-1-б": "150000.00", "Р-2-а": "40000.00"},
@@ -118,16 +124,20 @@ made on the first `--save`.
 - `dates.<date>`: amounts no export holds, for that balance date —
   `allocations` (a part of an account on another line), `over1` (the part of a
   liability due after one year), and for the end of the year before, `opr`:
-  last year's ОПР (in leva with `opr_currency` BGN: converted line by line).
+  last year's ОПР. `currency` is the one of `allocations` and `over1`,
+  `opr_currency` the ОПР's. Amounts in leva (BGN) are converted line by line in
+  a report in euro, and stay as they are in a report in leva.
 - For the separate reports (§7):
   - `cash_flow_rules` and `dates.<date>.cash_flow_parts` place payments and
-    receipts on the ОПП's lines, and `dates.<end of last year>.cash_flow`
+    receipts on the ОПП's lines, `cash_flow_asset_vat` says where the VAT of
+    the assets' invoices stands, and `dates.<end of last year>.cash_flow`
     (with `cash_flow_currency`) is last year's ОПП (`cash-flow.md` §8);
   - `equity_rules` place the movements of the equity accounts on the ОСК's
-    rows (`equity.md` §6).
+    rows (`equity.md` §6);
+  - `asset_rules` place the movements of the non-current assets in the columns
+    of the справка за ДА (`fixed-assets.md` §6).
 
-  The справка за ДА and the ratios follow the balance rules and last year's
-  ОПР.
+  The ratios follow the balance rules and last year's ОПР.
 
 ## 5. Reading the workbook back
 
@@ -153,6 +163,9 @@ python report.py <files> --clients <scheti-clients> --eik <ЕИК> --read-back "
 | отчет | the date, the exports' names, the outputs, the totals (актив, пасив, приходи, разходи, резултат), the checks (✓, ✗, ?) with the texts of ✗ and ?, how many rules the client has; for a separate report also its summary line and its own checks |
 | съпоставяне | a workbook read back: the changes and the „!“ lines |
 | правила | the same, saved as the client's rules |
+| прегледан | a report given back and recorded as checked: which, the workbook's name, the thousands moved, what was saved as the client's; for the ГОД and the приложение the accounts chosen and the codes answered, never the answers |
+| върнат | a report given back and not recorded: what stopped it, without the amounts the accountant typed |
+| отговори | the answers of a conversation for the приложение, when they were saved or something was not taken: the codes answered, how many wait, what contradicts — never the answers, names or amounts |
 | не е прочетено | the exports' names and the input error |
 | срив | the exports' names, the error and where it happened in the scripts |
 
@@ -185,5 +198,38 @@ They share a pattern:
 - „Контроли“: formulas that must show ✓, then the remarks of the build;
 - „Указания“: how to read and change it.
 
-A change made in a workbook stays there. Tell Claude to make it the client's
-rule.
+A change made in a workbook stays there until the workbook is given back
+(`workflow.md` §8): then the chosen line becomes the client's rule. The ratios
+are not given back; they follow the forms.
+
+## 8. The checked reports (reporting-checked.json)
+
+`scheti-clients/<ЕИК>/reporting-checked.json` holds, by the report's date, each
+report the accountant went through and gave back (`workflow.md` §8): when, by
+whom, the workbook's name, the exports with their fingerprints, the currency,
+and the figures — every amount the forms are made of, to the cent and in
+thousands. The script writes it; never edit it.
+
+- A report built later takes the thousands from it while the amounts are the
+  same, so it shows the accountant's rounding.
+- When an amount is another by now, the record no longer holds: „Контроли“ says
+  which, and what is built on the checked report is refused until the new one
+  is given back.
+- When the ГФО is given back with other figures, the separate reports checked
+  on the old ones are given back again too.
+
+## 9. The yearly reports (annual.json)
+
+| `--only` | file | what | reference |
+|---|---|---|---|
+| `notes` | „Приложение … .docx“ | the приложение към ГФО, a Word document | `notes.md` |
+| `god` | „ГОД … .xlsx“ | справки 4–8 of the ГОД към НСИ | `god-nsi.md` |
+
+- Built only at 31.12. and only from a checked ГФО whose figures still hold (§8).
+- `scheti-clients/<ЕИК>/annual.json` keeps what the accountant answered: which
+  account goes to which finer row, for every year, the texts, and the answers of
+  each year (`notes.md` §11, `god-nsi.md` §7). They come from the file given back
+  (`--checked` with `--save`), or from the conversation: for the приложение with
+  `--answers`, for the ГОД written by you from the accountant's words.
+- The history keeps the codes that were asked about and answered, never the
+  answers or the amounts.

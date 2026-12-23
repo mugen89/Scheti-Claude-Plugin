@@ -14,6 +14,10 @@ VAT) they are investing (Б-1), then up to its invoices on 159 (a lease's princi
 customer's receipts up to its invoices for assets sold (705, with the VAT) are investing (Б-1). The client's
 file may give such a part as an amount instead (dates.<end>.cash_flow_parts).
 
+СС 7 leaves some of it to the firm, so it is asked once per client (ВО-13, ВО-14): the VAT of the assets' invoices
+with the asset or with the trade partners (cash_flow_asset_vat: Б-1 or А-1), the interest and the dividends in the
+operating or in the financing activity (cash_flow_rules).
+
 The баланс's cash is only the debit balances: a cash account in credit is a liability (an overdraft, П-В-2).
 The change of those credit balances is a flow of its own, in В-3 (получени заеми), so that the form adds up
 to the change of the баланс's cash.
@@ -36,6 +40,7 @@ from decimal import Decimal
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
 import books  # noqa: E402
+import checked as CH  # noqa: E402
 import report as R  # noqa: E402
 import rounding  # noqa: E402
 import sheets as S  # noqa: E402
@@ -50,6 +55,7 @@ OVERDRAFT = "овърдрафт"
 CASH = "А-В-IV"
 FORM, FORM_EUR, MOVES, FLOWS, ACCOUNTS = "ОПП", "ОПП (EUR)", "Движения", "Плащания", "Парични сметки"
 FIXED = "А-Б"
+WITH_ASSET, APART = "Б-1", "А-1"                 # cash_flow_asset_vat: the VAT of an asset's invoice
 
 
 def load(folder=None):
@@ -68,6 +74,10 @@ def map_rule(rules, account, direction):
         if key is None or k > key:
             best, key = r, k
     return best
+
+
+NO_PRIOR = ("Предходната година: попълнете жълтите клетки или дайте миналогодишния ОПП на Claude (във файла на клиента) — "
+            "тоталите и Д се смятат сами.")
 
 
 def same_partner(a, b):
@@ -98,13 +108,14 @@ class Places:
     """Where an account's balance goes: is it cash, is it a non-current asset."""
 
     def __init__(self, model):
-        self.data, self.client = model["data"], model["client"]
+        self.data, self.client, self.names = model["data"], model["client"], model["names"]
         self.cache = {}
 
     def target(self, account, side="Дт"):
         key = (account, side)
         if key not in self.cache:
-            r = ST.balance_rule(self.data["balance_rules"], account, side, "", self.client["balance_rules"])
+            r = ST.balance_rule(self.data["balance_rules"], account, side, "", self.client["balance_rules"],
+                                self.names.get(account, ""))
             self.cache[key] = r["target"] if r else ""
         return self.cache[key]
 
@@ -139,8 +150,8 @@ def entry_pairs(entry):
 
 def invoice_shares(model, places):
     """What the period's invoices of each partner were for: {partner: {"fixed": supplier's invoices for
-    non-current assets with their VAT, "lease": supplier's invoices on 159, "sold": customer's invoices for
-    assets sold (705) with their VAT}}."""
+    non-current assets, "lease": supplier's invoices on 159, "sold": customer's invoices for assets sold (705),
+    "fixed_vat", "sold_vat": their VAT}}."""
     out = defaultdict(lambda: defaultdict(lambda: ZERO))
     for _, e in model["entries"]:
         debit = [l for l in e["lines"] if l["side"] == "D"]
@@ -155,7 +166,8 @@ def invoice_shares(model, places):
             for l in sup:
                 share = l["amount"] / whole if whole else ZERO
                 if fixed and base:
-                    out[l["sub_name"]]["fixed"] += share * (fixed + vat * fixed / base)
+                    out[l["sub_name"]]["fixed"] += share * fixed
+                    out[l["sub_name"]]["fixed_vat"] += share * vat * fixed / base
                 if lease:
                     out[l["sub_name"]]["lease"] += share * lease
         cus = [l for l in debit if l["account"].startswith("41") and l["sub_name"]]
@@ -167,8 +179,9 @@ def invoice_shares(model, places):
             for l in cus:
                 share = l["amount"] / whole if whole else ZERO
                 if sold and base:
-                    out[l["sub_name"]]["sold"] += share * (sold + vat * sold / base)
-    return {p: {k: v.quantize(Decimal("0.01")) for k, v in d.items()} for p, d in out.items()}
+                    out[l["sub_name"]]["sold"] += share * sold
+                    out[l["sub_name"]]["sold_vat"] += share * vat * sold / base
+    return out
 
 
 def compute(model, data_folder=None):
@@ -214,7 +227,12 @@ def compute(model, data_folder=None):
         g["count"] += 1
         f["group"] = key
     shares = invoice_shares(model, places)
-    left = {p: dict(v) for p, v in shares.items()}
+    asset_vat = client.get("cash_flow_asset_vat") or ""
+    with_vat = asset_vat != APART
+    left = {p: {k: (v[k] + (v[f"{k}_vat"] if with_vat else ZERO)).quantize(Decimal("0.01")) for k in ("fixed", "lease", "sold")}
+            for p, v in shares.items()}
+    said = "с ДДС" if with_vat else "без ДДС: то е в А-1"
+    vat_moved = False
     moves = []
     for key in sorted(groups, key=lambda k: (k[0], k[2], k[1])):
         g = groups[key]
@@ -233,20 +251,22 @@ def compute(model, data_folder=None):
                 pieces.append((p["line"], x, "клиент: сума", p.get("note") or "сума от файла на клиента", False))
         mine = left.get(g["partner"]) if g["partner"] and not named else None
         if mine and rest > 0 and g["counter"].startswith("40") and g["direction"] == OUT:
-            for kind, line, why in (("fixed", "Б-1", "до фактурите на доставчика за дълготрайни активи (с ДДС)"),
+            for kind, line, why in (("fixed", "Б-1", f"до фактурите на доставчика за дълготрайни активи ({said})"),
                                     ("lease", "В-5", "до фактурите на доставчика по 159 — главница по лизинг")):
                 x = min(mine.get(kind, ZERO), rest)
                 if x > 0:
                     mine[kind] -= x
                     rest -= x
                     pieces.append((line, x, "типично: по фактурите", why, True))
+                    vat_moved = vat_moved or bool(shares[g["partner"]][f"{kind}_vat"])
         if mine and rest > 0 and g["counter"].startswith("41") and g["direction"] == IN:
             x = min(mine.get("sold", ZERO), rest)
             if x > 0:
                 mine["sold"] -= x
                 rest -= x
                 pieces.append(("Б-1", x, "типично: по фактурите", "до фактурите на клиента за продадени дълготрайни "
-                               "активи (705, с ДДС)", True))
+                               f"активи (705, {said})", True))
+                vat_moved = vat_moved or bool(shares[g["partner"]]["sold_vat"])
         if rest:
             pieces.append(_line_for(g, own_rules, d["rules"], lines))
             pieces[-1] = (pieces[-1][0], rest) + pieces[-1][2:]
@@ -282,11 +302,24 @@ def compute(model, data_folder=None):
             atoms.append(((code, OUT), -eur[(code, OUT)] / THOUSAND))
     k = rounding.largest_remainder(atoms, k1 - k0)
     k = {key: (v if key[1] == IN else -v) for key, v in k.items()}
-    prior = _prior(prior_in, lines)
+    prior = _prior(prior_in, lines, model["currency"])
     explained = sum((f["amount"] if f["direction"] == IN else -f["amount"] for f in flows), ZERO)
-    return {"lines": d["form"], "moves": moves, "flows": flows, "transfers": transfers, "unpaired": unpaired,
+    calc = {"lines": d["form"], "moves": moves, "flows": flows, "transfers": transfers, "unpaired": unpaired,
             "eur": eur, "k": k, "cash_accounts": cash_accounts, "n0": n0, "n1": n1, "c0": c0, "c1": c1,
-            "o0": o0, "o1": o1, "k0": k0, "k1": k1, "explained": explained, "prior": prior, "shares": shares}
+            "o0": o0, "o1": o1, "k0": k0, "k1": k1, "explained": explained, "prior": prior, "shares": shares,
+            "asset_vat": asset_vat, "ask_vat": vat_moved and not asset_vat}
+    k.update(CH.cells(model, "cashflow", *made_of(calc)))
+    return calc
+
+
+def made_of(calc):
+    """What the form is made of: [(key, exact, thousands)] of its lines, key = (line, direction), and of what is not
+    from the хронология: the cash on the баланс and the year before."""
+    codes = [r["code"] for r in calc["lines"] if r["kind"] == "line"]
+    amounts = [((c, d), calc["eur"][(c, d)], calc["k"][(c, d)]) for c in codes for d in (IN, OUT)]
+    taken = [(("Д", "салдо"), calc["c0"], calc["k0"]), (("Е", "салдо"), calc["c1"], calc["k1"])]
+    return amounts, taken + [((c, f"{d}, предходна година"), x, rounding.thousands(x))
+                             for (c, d), x in (calc["prior"] or {}).items()]
 
 
 def _line_for(g, own_rules, rules, lines):
@@ -308,17 +341,16 @@ def _line_for(g, own_rules, rules, lines):
     return (r["line"], None, "типично: " + r["account"], r.get("note") or "", r.get("check") == "yes")
 
 
-def _prior(prior_in, lines):
-    """The year before from the client's file: {(line, direction): EUR} or None."""
+def _prior(prior_in, lines, currency):
+    """The year before from the client's file: {(line, direction): amount in the report's currency} or None."""
     raw = prior_in.get("cash_flow")
     if not raw:
         return None
-    rate = R.RATE if (prior_in.get("cash_flow_currency") or "EUR").upper() in ("BGN", "ЛВ", "ЛВ.") else None
     out = {}
     for line, v in raw.items():
         for key, direction in (("in", IN), ("out", OUT)):
             x = S.dec(v.get(key) if isinstance(v, dict) else None)
-            out[(line, direction)] = (x / rate).quantize(R.CENT) if rate else x
+            out[(line, direction)] = R.in_currency(x, prior_in.get("cash_flow_currency"), currency)
     return out
 
 
@@ -563,8 +595,7 @@ def _form(bk, ws, calc, src, mi, exact, eur=None):
     ws.set(rb + 1, 5, X.Formula(f"{X.ref(re_, 5)}-{X.ref(rb, 5)}", d), bk.styles("total", exact)[2])
     ws.highlight(X.ref(rb + 1, 5), f"ABS({X.ref(rb + 1, 5)})>0.004", bk.bad)
     if not prior:
-        ws.set(rb + 3, 1, "Предходната година: попълнете жълтите клетки или дайте миналогодишния ОПП на Claude "
-               "(във файла на клиента) — тоталите и Д се смятат сами.", bk.note)
+        ws.set(rb + 3, 1, NO_PRIOR, bk.note)
     S.signature(bk, ws, rb + 5, 5)
     ws.widths.update({1: 62, 2: 8, 3: 15 if exact else 11, 4: 15 if exact else 11, 5: 15 if exact else 11,
                       6: 15 if exact else 11, 7: 15 if exact else 11, 8: 15 if exact else 11})
@@ -619,10 +650,15 @@ def _checks(bk, calc, cells, cells_k, mi, ci):
         accounts = sorted({y["counter"] for y in same})
         remarks.append({"group": "за потвърждение", "ok": None, "text":
                         f"{', '.join(accounts[:6])}{' …' if len(accounts) > 6 else ''} → {x['line']}: {x['note']}"})
+    if calc["ask_vat"]:
+        remarks.append({"group": "за потвърждение", "ok": None, "text":
+                        "ДДС-то по фактурите за дълготрайни активи е в Б-1, заедно с актива. В примера към СС 7 целият ДДС е в "
+                        "А-1, при търговските контрагенти: къде да е за този клиент?"})
     if calc["prior"] is None:
         remarks.append({"group": "ОПП", "ok": None, "text":
                         "предходната година е празна: дайте миналогодишния ОПП "
                         f"(dates.{R._iso(m['prior_end'])}.cash_flow във файла на клиента) или попълнете жълтите клетки"})
+    remarks += CH.check(m, "cashflow", CH.cell_figures(*made_of(calc)))
     net = {}
     for s in ("А", "Б", "В"):
         codes = [r["code"] for r in calc["lines"] if r["parent"] == s and r["kind"] == "line"]

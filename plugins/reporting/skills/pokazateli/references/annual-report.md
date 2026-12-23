@@ -33,8 +33,10 @@ The full set under the НСС (СС 1 т. 2):
 The minimum for every company is the баланс, the ОПР and the приложение (ЗСч
 чл. 29 ал. 1). §4 gives the exceptions.
 
-The plugin builds the баланс and the ОПР (the skill `otcheti`). Each of these
-is a separate report, built only when it is asked for, with its own skill:
+The plugin builds the баланс and the ОПР (the skill `otcheti`), and once the
+accountant has gone through them and given them back, the приложение (`notes.md`,
+`prilozhenie`). Each of these is a separate report, built only when it is asked
+for, with its own skill:
 - the ОСК, from the movements of groups 10–12 (`equity.md`, `sobstven-kapital`);
 - the ОПП, by the direct method, which is the only one the НСС allows, from the
   хронология's correspondences of the cash accounts (`cash-flow.md`,
@@ -44,7 +46,7 @@ is a separate report, built only when it is asked for, with its own skill:
 - the economic ratios, an analysis that is not filed (`ratios.md`,
   `pokazateli`).
 
-Not yet: the приложение and the доклад за дейността.
+Not yet: the доклад за дейността.
 
 The ГФО is drawn up at 31 December, for the calendar year (ЗСч чл. 27 т. 1).
 A company founded during the year covers the period from its founding and has
@@ -178,8 +180,11 @@ For the ГФО 2026, drawn up in 2027:
 - **The numbers are needed by 30 June.** The ГОД carries the balance and the
   ОПР, so they must be final by then, although the ГФО is published by 30
   September.
-- **How the ГФО 2026 is filed** is not settled at 18.12.2026: application Г2 or
-  the НСИ's single entry point. Check early in 2027.
+- **How the ГФО 2026 is filed.** НСИ announced on 17.12.2026 that its single
+  entry point (ИСЕВТ) starts on 1.1.2027, under an ordinance just adopted. By the
+  ordinance's draft it is the only channel for the ГФО, and НАП accepts the ГДД
+  only after the ГОД is processed. The adopted text was not found: check it
+  before filing.
 
 ## 8. The checklist
 
@@ -210,8 +215,14 @@ For the ГФО 2026, drawn up in 2027:
 - the date of preparation;
 - the manager's and the compiler's names and signatures (К17, О13).
 
+**The приложение** (`notes.md`):
+- every line of the баланс and the ОПР with an amount is opened in it, for both
+  years;
+- nothing in it is still yellow; the date of approval is after the year's end;
+- no ЕГН, birth dates or home addresses.
+
 **Not the plugin's work**, but on the list:
-- the приложение, the доклад за дейността and the audit;
+- the доклад за дейността and the audit;
 - the owners' decision approving the ГФО and the distribution of the profit;
 - the publication;
-- the ГОД and the ГДД.
+- the ГДД, and the ГОД beyond справки 4–8 (`god-nsi.md`).

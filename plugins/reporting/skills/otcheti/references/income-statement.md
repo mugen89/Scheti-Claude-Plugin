@@ -88,7 +88,8 @@ The typical rules are in `income-map.csv`. What needs a word:
   differences (624) are the „в т.ч.“ of Р-6.
 - **Revenue** (70x, 72x) is the credit movements, net of discounts and returns:
   - 701, 702 and 703 → П-1 а / б / в;
-  - 704 … 709 → П-4. Rent is in П-1 в when renting is the main business;
+  - 704 … 709 → П-4. Rent is in П-1 в when renting is the main business (НСИ
+    always has it there: ВО-23);
   - 708 → П-4 „в т.ч. приходи от финансирания“;
   - 722 → П-5;
   - 721, 723 → П-7, or П-6 when they come from non-current investments and

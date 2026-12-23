@@ -139,8 +139,8 @@ def balance_items(model, which):
     return out
 
 
-def relevant(rules, account, counter):
-    return ST.income_rule(rules, account, counter) is not None or ST.is_result_account(account)
+def relevant(rules, account, counter, names):
+    return ST.income_rule(rules, account, counter, names) is not None or ST.is_result_account(account)
 
 
 def income_items(model):
@@ -148,24 +148,24 @@ def income_items(model):
     [(ref, debit, credit, amount, how)] — how: both sides count, or only one (a line of an entry that could
     not be paired) — and the client's rules."""
     data, client = model["data"], model["client"]["income_rules"]
-    rules = list(client) + data["income_rules"]
+    rules, names = list(client) + data["income_rules"], model["names"]
     o = model["opr"]
     rows, pairs = {}, []
 
     def move(account, counter, side, amount):
-        rule = ST.income_rule(rules, account, counter)
+        rule = ST.income_rule(rules, account, counter, names)
         if rule is None and not ST.is_result_account(account):
             return
         r = rows.setdefault((account, side, counter), {"amount": ZERO, "rule": rule})
         r["amount"] += amount
 
     for d, k, amount, ref in o["pairs"]:
-        if relevant(rules, d, k) or relevant(rules, k, d):
+        if relevant(rules, d, k, names) or relevant(rules, k, d, names):
             pairs.append((ref, d, k, amount, BOTH))
             move(d, k, "Дт", amount)
             move(k, d, "Кт", amount)
     for account, counter, side, amount, ref in o["lines"]:
-        if relevant(rules, account, counter):
+        if relevant(rules, account, counter, names):
             d, k = (account, counter) if side == "Дт" else (counter, account)
             pairs.append((ref, d, k, amount, ONLY_D if side == "Дт" else ONLY_K))
             move(account, counter, side, amount)
@@ -561,8 +561,10 @@ def _income_map(bk, ws, corr, model, lists_info):
         ws.set(r, 10, line or None, bk.grey)
         ws.set(r, 11, direction, bk.grey)
         if rule:
+            said = (ST.says(rule["words"], acc_names.get(account)) if rule.get("words") else
+                    ST.says(rule["counter_words"], acc_names.get(counter)) if rule.get("counter_words") else "")
             label = ("клиент: " if rule in client else "типично: ") + rule["account"] + (
-                "/" + rule["counter"] if rule["counter"] else "")
+                "/" + rule["counter"] if rule["counter"] else "") + (f" „{said}“" if said else "")
         else:
             label = "без правило"
         ws.set(r, 12, label, bk.grey)
@@ -915,7 +917,7 @@ def leaving(model, income_changes):
     apply_changes({"balance_rules": [], "income_rules": rules, "dates": {}}, {
         "balance": [], "allocations": [], "difference": None, "income": income_changes})
     before = {(x["ref"].get("entry"), x["account"], x["side"]) for x in model["opr"]["doubtful"]}
-    _lines, doubtful = ST.unpaired_lines(model["data"], unpaired, rules)
+    _lines, doubtful = ST.unpaired_lines(model["data"], unpaired, rules, model["names"])
     return [x for x in doubtful if (x["ref"].get("entry"), x["account"], x["side"]) not in before]
 
 

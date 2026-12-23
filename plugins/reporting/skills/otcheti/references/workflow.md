@@ -18,6 +18,13 @@ accountant asks for it by name (the main report is the баланс with the О�
   активи … .xlsx“ (`fixed-assets.md`);
 - `pokazateli` — the economic ratios, „Показатели … .xlsx“ (`ratios.md`).
 
+The yearly reports. They start from a ГФО the accountant went through and gave
+back (§8):
+- `prilozhenie` — the приложение към ГФО, „Приложение … .docx“ (`notes.md`): when
+  it is asked for, and `otcheti` offers it once the ГФО is checked;
+- `god-nsi` — справки 4–8 of the ГОД към НСИ, „ГОД … .xlsx“ (`god-nsi.md`): only
+  when it is asked for by name.
+
 What they all share is here. Read it once per conversation.
 
 ## Contents
@@ -28,6 +35,7 @@ What they all share is here. Read it once per conversation.
 5. The client's file and history
 6. Feedback and decisions — recorded for the developer
 7. Rules
+8. A report the accountant went through and gives back
 
 ## 1. What is wanted
 
@@ -48,9 +56,8 @@ files. The sheet „Данни“ of the forms gives the asset sum and the net r
 the average staff count is not in the books: ask it when the category matters.
 
 The plugin makes the баланс and the ОПР, in the full forms of the НСС (the ОПР
-by nature). It also makes the separate reports above, when they are asked for.
-Not yet: the abbreviated forms of micro and small companies (ВО-02) and the
-приложение.
+by nature). It also makes the separate and the yearly reports above, when they
+are asked for. Not yet: the abbreviated forms of micro and small companies (ВО-02).
 
 ## 2. The exports
 
@@ -88,8 +95,12 @@ python "<skill-dir>/scripts/report.py" "<ведомост>.XLS" "<хроноло
 - `--only` names the outputs, comma-separated: each skill builds its own. The
   three main ones are `forms`, `mapping` and `explorer`; leave `--only` out
   for all three. The separate reports are `cashflow`, `equity`,
-  `fixed-assets` and `ratios`, and each is built only when `--only` names it.
-  Their summary comes after the баланс's and the ОПР's, with their own checks.
+  `fixed-assets` and `ratios`, the yearly ones are `notes` and `god`, and each is
+  built only when `--only` names it. Their summary comes after the баланс's and the
+  ОПР's, with their own checks.
+- A workbook the accountant saved in Excel, or a document saved in Word, is theirs:
+  the script never writes over it. The new one gets „(2)“ in its name, and the
+  summary says so.
 - `--json` prints the figures and the checks as JSON, for your own reading.
 - Exit 2 is an input error: its message (after „ГРЕШКА:“) says what is missing
   or wrong — tell the user in plain words. It is recorded too: an export the
@@ -131,6 +142,10 @@ import plugin's clients:
 - `reporting.json` — the client's own rules and the amounts no export holds,
   per balance date. Its format and every key: `outputs.md` §4. Read it before
   writing into it, and keep what is there.
+- `reporting-checked.json` — the reports the accountant went through and gave
+  back (§8). The script writes it; never edit it.
+- `annual.json` — the answers for the yearly reports (`notes.md` §11,
+  `god-nsi.md` §7).
 - `reporting-history.jsonl` — every run of the script for the client. The
   script writes it; never edit it.
 
@@ -160,10 +175,16 @@ a question and every remark is how it learns. Every time:
    python "<skill-dir>/scripts/report_log.py" add "<work>/entry.json" --clients "<work>/scheti-clients"
    ```
    The fields (the docstring of `report_log.py` has an example): `type`,
-   `skill`, `client` (`eik`, `name`), `date` (the report's), `file`, `line`,
-   `account`, `what`, `correct`, `reason`, `scope` (отчет / клиент / всички),
-   `done` (what you changed). Say it in one line: „Записах го като R-0007 —
+   `skill`, `report` (ГФО, ОПП, ОСК, ДА, показатели, Приложение, ГОД), `by` (who says it:
+   several people test the plugin, so ask once per conversation), `client`
+   (`eik`, `name`), `date` (the report's), `file`, `line`, `account`, `what`,
+   `correct`, `reason`, `scope` (отчет / клиент / всички), `done` (what you
+   changed). Say it in one line: „Записах го като R-0007 —
    ще стигне до разработчика.“
+
+The answers in the приложение and in the ГОД are the client's, and are kept with
+the client (§5). Of them record only what says that the plugin was wrong or should
+do otherwise.
 
 The types:
 - **грешка** — something in a report was wrong;
@@ -196,3 +217,38 @@ At every hand-over, one line inviting it: „Ако нещо в отчета н�
 - Talk to the user in Bulgarian, in plain accounting language, briefly. Amounts
   as the script prints them: a space between the thousands, a decimal comma
   (12 345,67).
+
+## 8. A report the accountant went through and gives back
+
+The plugin makes the ГФО. The accountant goes through „Отчети“ in Excel, puts
+right what needs it, and gives the workbook back. The script compares every
+figure with the books and records the report as checked. What is built on the
+ГФО starts only from a checked one. The separate reports are given back the
+same way, after the ГФО: „Собствен капитал“, „Парични потоци“ and „Дълготрайни
+активи“. The „ГОД“ workbook and the „Приложение“ document come back with the same
+command, for the accountant's answers in them: `god-nsi.md` §6, `notes.md` §5.
+
+The same exports, `--checked` once for each workbook:
+
+```
+python "<skill-dir>/scripts/report.py" <the same exports> --clients "<work>/scheti-clients" --eik <ЕИК> --checked "<the workbook>.xlsx" [--by "<who went through it>"]
+```
+
+Exit 0 is recorded („ЗАПИСАНО“). Exit 1 is not, and the script says what stops
+it. Tell it in plain words:
+
+| the script says | what it is, and what to do |
+|---|---|
+| Закръгляването на счетоводителя | Only thousands were moved and the forms add up: taken. The reports built later show the accountant's thousands. |
+| Други суми от тези в книгите | Never taken by hand. Ask what was meant, with the script's hint („може да е …“). An account or a partner on another line becomes the client's rule (`sapostavyane`). A missing or wrong entry is put right in the books, with a new export. Then build again; the accountant goes through the new workbook. |
+| Числа и избор на счетоводителя, които ги няма в експортите | „над 1 година“, last year's ОПР or ОПП, or a line chosen in „Движения“. Show them. When the accountant confirms, the same command with `--save` writes them into the client's file. |
+| Променено в книгите или в правилата | The workbook is from before a change: build again, and the accountant goes through the new one. |
+| Хиляди, с които формата не се събира | Say which. The accountant puts them right so that the sums hold, or you build again. |
+| Бележки в книгата | Read them. Do first what they ask for (§4–6). When they ask for no change, the same command with `--notes-ok`. |
+| Контроли ✗ | They are settled first, then the report is built again. |
+
+- `--save` and `--notes-ok` come only after the accountant's word.
+- What was wrong, and every answer about the ГФО, is recorded as feedback too (§6).
+- When the books change after that, „Контроли“ of the next report says which
+  figures are others („прегледано … но оттогава други са“): the accountant goes
+  through the new workbook and gives it back again.

@@ -39,6 +39,19 @@ The rules are data:
   with a balance were placed otherwise than the typical rules place them. Most
   followed the client's own chart; the rest were partners netted per account
   (ВО-03). Expect client rules: a client's first report is where they are made.
+- **The name of an account tells what its number cannot.** The number of a
+  sub-account is the client's own: 4219 is the provision for unused leave at one
+  client and something else at another. So a few typical rules go by the words in
+  the name (the column `words`), before the number alone. They are always „to
+  check“, and the report names the word they went by:
+
+  | the account | its name says | where it goes |
+  |---|---|---|
+  | 42x, 46x, credit | провизия | П-Б-3, provisions: the unused leave and the contributions on it; not to the staff |
+  | 604x, 605x | провизия | Р-5-б, provisions; not wages |
+  | 45x | временни разлики, отсрочени данъци | А-Б-IV or П-Б-2-а, the deferred taxes, net; not a claim on the budget. Its entries against 123 go to Р-10 |
+  | 50x | ваучери | А-В-II-4, other receivables; not cash, and not in the ОПП |
+
 - **A rule marked `check = yes`** is a default that depends on the client: an
   advance's subject, a group company, a deposit's maturity … The plugin shows
   such accounts and has the accountant confirm them once for the client.
@@ -48,6 +61,7 @@ The rules are data:
 | column | meaning |
 |---|---|
 | `account` | an account number or its start: `40` covers 401, 402, 4011 … |
+| `words` | the rule is only for an account whose name has one of these words, at the start of a word (§1); empty: whatever the name |
 | `side` | `Дт`: the rule takes debit balances; `Кт`: credit balances; `±`: either |
 | `level` | where the side is decided. `analytic`: per analytic (подсметка — a partner, a bank account). `account`: on the account's net over all its analytics. `group`: on the net of every account under the rule's `account` (the VAT accounts 453x). Empty for `±` |
 | `target` | the line code (`balance-sheet.csv`), a „в т.ч.“ part (counts in its article too), or `—`: not in the balance |
@@ -62,7 +76,8 @@ whether 205 is an account of its own or the total of 2051 and its siblings.
 **Which rule applies:**
 1. a client's rule before a typical one;
 2. among them, one that names the analytic;
-3. then the longest `account` that the account starts with, among the rules for
+3. then one for the words of the account's name;
+4. then the longest `account` that the account starts with, among the rules for
    the balance's side or `±`. So 4538 takes the rule for 453, and 4521 the rule
    for 45.
 
@@ -83,7 +98,8 @@ plugin says so.
 - An **active-passive** account has a `Дт` rule and a `Кт` rule. They usually
   have level `analytic`: a supplier with a debit balance is a receivable while
   the other suppliers are liabilities.
-- **494** has level `account`: the deferred taxes are netted first.
+- **494** has level `account`: the deferred taxes are netted first. So are they on
+  a sub-account of 45 whose name says it.
 - **453** has level `group`: the VAT accounts are netted together. After the
   month's VAT is closed, 4531 / 4532 are zero and the group is 4538 or 4539.
   Before that — a report during the year — they still carry the month's VAT,
@@ -109,12 +125,15 @@ amount. Each side of an entry is looked up on its own.
 | column | meaning |
 |---|---|
 | `account` | the account (or its start) whose movement this is |
+| `words` | only for an account whose name has one of these words (§1) |
 | `counter` | the other side of the entry (or its start); empty: any account not taken by a rule with a counter |
+| `counter_words` | only when the name of the account on the other side has one of these words |
 | `direction` | `Дт`: the account's debits are plus and its credits minus (expenses); `Кт`: credits plus, debits minus (revenue); `±` only with `—` |
 | `target` | an ОПР line of the form by nature, or a „в т.ч.“ part; `—`: the movement is not ОПР |
 
 **Which rule applies:**
 - A rule with a matching `counter` comes before a rule without one.
+- Then one for the words of a name.
 - Then the longer `account`.
 - Then the longer `counter`.
 

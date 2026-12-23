@@ -5,9 +5,9 @@
 Два плъгина в един пазар (marketplace):
 - **scheti** — импорт: документите на клиента → файл за импорт в Счетоводство
   Плюс (описан първо);
-- **reporting** — отчети: баланс и ОПР от експортите на Счетоводство Плюс,
-  а при поискване ОПП, ОСК, справка за ДА и икономически показатели (раздел
-  „Reporting — баланс и ОПР“).
+- **reporting** — отчети: баланс и ОПР от експортите на Счетоводство Плюс и
+  приложението към ГФО, а при поискване ОПП, ОСК, справка за ДА, икономически
+  показатели и справките за НСИ (раздел „Reporting — баланс и ОПР“).
 
 Уменията (skills) на плъгина **scheti** превръщат документите на клиента —
 Excel, CSV, TXT, експорти от други програми и от AI Accounting — във файл за
@@ -162,7 +162,7 @@ Claude като всеки разговор — за него важат пра�
   data-api.ecb.europa.eu). Ако го няма, Claude казва това и дава
   връзките.
 
-## Reporting — баланс и ОПР (0.5.0)
+## Reporting — баланс и ОПР (0.6.0)
 
 Плъгинът **reporting** съставя баланса и отчета за приходите и разходите —
 основата на годишния финансов отчет — от експортите на Счетоводство Плюс и
@@ -191,6 +191,23 @@ Claude като всеки разговор — за него важат пра�
 
 Изборите за всеки клиент се пазят в `scheti-clients/<ЕИК>/reporting.json` и
 следващият отчет ги следва.
+
+**Годишното приключване** — в този ред:
+1. **Преглед.** Прегледайте „Отчети … .xlsx“ в Excel, оправете каквото трябва и
+   върнете файла на Claude. Той сверява всяка сума с книгите и записва ГФО като
+   прегледан. Другите две тръгват само оттам, за да са едни и същи числата
+   навсякъде.
+2. `prilozhenie` — **„Приложение … .docx“**: приложението към ГФО в Word —
+   фирмата, счетоводната политика, таблица зад всеки ред на баланса и ОПР,
+   свързаните лица и другите оповестявания. Каквото книгите не показват, Claude
+   пита, докато прави документа, с предложение, където може. Отговаряте в
+   разговора или в жълтите места в Word. Всяко изречение може да се смени и
+   остава така за клиента.
+3. `god-nsi` — **„ГОД … .xlsx“**, когато го поискате: справки 4–8 от годишния
+   отчет за дейността към НСИ, с неговите редове и кодове. Числата се въвеждат в
+   системата на НСИ от книгата.
+
+Отговорите се пазят за клиента (`annual.json`) и догодина се предлагат пак.
 
 **Отделни отчети** — всеки със свое умение; Claude ги прави само когато ги
 поискате по име:
@@ -228,12 +245,17 @@ Claude като всеки разговор — за него важат пра�
 съдържат книгите на клиента — разгъваемият отчет има всички статии за
 периода, а ОПП, ОСК и справката за ДА — статиите на своите движения: пазете ги
 в папката на клиента и ги давайте само на онзи, който може
-да ги види. Историята и дневникът за разработчика не съдържат статиите — само
-итоговете, проверките и забележките.
+да ги види. Приложението се публикува с ГФО: ЕГН, рождени дати и домашни адреси
+не се приемат в него. Историята и дневникът за разработчика не съдържат статиите —
+само итоговете, проверките и забележките, а за приложението — кои въпроси са
+отговорени, без самите отговори.
 
 **Ограничения:**
 - пълните форми по НСС, ОПР по същност; съкратените форми за микро и малки
-  предприятия и приложението още ги няма;
+  предприятия и докладът за дейността още ги няма;
+- приложението и справките за НСИ още не са сверени с подадени: прочетете ги
+  докрай, преди да ги подпишете или подадете. Формите на НСИ са тези за 2025 г. —
+  за 2026 г. книгата е само за проба, докато излязат новите;
 - изпробван е с книгите на една фирма — проверявайте всеки отчет: листа
   „Контроли“ и въпросите с „?“;
 - правилата за сметките са типичните; на първия отчет за клиент Claude пита
@@ -273,7 +295,7 @@ More skills:
 The records stay in the working folder's `scheti-clients`. Claude talks to the
 user in Bulgarian.
 
-**Reporting** (`reporting@scheti`, 0.5.0) builds the balance sheet and the
+**Reporting** (`reporting@scheti`, 0.6.0) builds the balance sheet and the
 income statement — the core of the annual financial statements — from
 Счетоводство Плюс's exports (the analytic trial balance with a sheet per month,
 the journal, optionally the general ledger), with a skill for each output:
@@ -282,6 +304,14 @@ the journal, optionally the general ledger), with a skill for each output:
 goes to (drop-downs, formulas, checks), read back as the client's rules;
 `razgavaem-otchet` an offline HTML report that opens every line down to the
 accounts, partners, entries and documents. Full НСС forms only for now.
+The accountant goes through the forms in Excel and gives them back; every figure
+is compared with the books and the statements are recorded as checked. Only from
+checked statements come `prilozhenie`, the notes as a Word document — what the
+books cannot say is asked while it is made, with a proposal where there is one,
+and kept for the client and the next year — and, when asked for, `god-nsi`, forms
+4–8 of the yearly report to the National Statistical Institute (the forms for
+2025; a trial only for later years). Neither has been compared with a filed one
+yet: read them through before signing or filing.
 Four separate reports, each its own skill and built only when asked for by
 name, are Excel workbooks with live formulas: the cash-flow statement by the
 direct method (`parichni-potoci`), the statement of changes in equity

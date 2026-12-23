@@ -11,14 +11,16 @@ Nothing is rounded here: every line is exact, and each keeps the accounts (and a
 made of, so a report can be opened down to the documents.
 
 Rules (reporting/references/account-mapping.md):
-  balance  account;side;level;target;check;note — the longest account prefix among the rules for the
+  balance  account;words;side;level;target;check;note — the longest account prefix among the rules for the
            balance's side (Дт / Кт) or „±“. level: „analytic“ decides the side per analytic (a partner),
            „account“ on the account's balance, „group“ on the balance of all the accounts under the prefix
            (453: the VAT accounts netted). A client's rule may also name an analytic, and wins over the typical.
-  ОПР      account;counter;direction;target;check;note — each side of a correspondence is looked up on its
-           own, with the other side as the counter; „Дт“ adds the account's debits and takes off its
-           credits, „Кт“ the reverse; „—“ leaves the side out. The target „П-2|Р-1“ is the change of the
-           production and work in progress: an increase goes to П-2, a decrease to Р-1.
+  ОПР      account;words;counter;counter_words;direction;target;check;note — each side of a correspondence is
+           looked up on its own, with the other side as the counter; „Дт“ adds the account's debits and takes
+           off its credits, „Кт“ the reverse; „—“ leaves the side out. The target „П-2|Р-1“ is the change of
+           the production and work in progress: an increase goes to П-2, a decrease to Р-1.
+  words    a rule for the accounts of that number whose name says it („провизия“, „отсрочени данъци“): the number
+           of a sub-account is the client's own, its name tells what it holds. It wins over the number alone.
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import sys
 from collections import defaultdict
 from decimal import Decimal
@@ -66,10 +69,20 @@ def side_of(balance):
     return "Дт" if balance >= 0 else "Кт"
 
 
+def says(words, name):
+    """The one of the words („отпуск|провизи“) a name has, at the start of a word of it; "" when it has none."""
+    for w in words.split("|"):
+        m = re.search(rf"(?<!\w){re.escape(w)}\w*", name or "", re.I)
+        if m:
+            return m.group()
+    return ""
+
+
 # ----------------------------------------------------------------------------- the баланс
-def balance_rule(rules, account, side, analytic="", client=()):
+def balance_rule(rules, account, side, analytic="", client=(), name=""):
     """The rule for one balance: a client's rule before a typical one; among them one that names the
-    analytic, then the longest account prefix, then one for the balance's side before one for both („±“)."""
+    analytic, one for the words of the account's name, then the longest account prefix, then one for the
+    balance's side before one for both („±“)."""
     best, key = None, None
     for own, pool in ((1, client), (0, rules)):
         for r in pool:
@@ -77,7 +90,9 @@ def balance_rule(rules, account, side, analytic="", client=()):
                 continue
             if r.get("analytic") and r["analytic"] != analytic:
                 continue
-            k = (own, bool(r.get("analytic")), len(r["account"]), r["side"] != "±")
+            if r.get("words") and not says(r["words"], name):
+                continue
+            k = (own, bool(r.get("analytic")), bool(r.get("words")), len(r["account"]), r["side"] != "±")
             if key is None or k > key:
                 best, key = r, k
     return best
@@ -119,15 +134,16 @@ def balance(data, accounts, client_rules=(), allocations=(), difference_line=Non
     def place(account, analytic, amount, name=""):
         if not amount:
             return
-        rule = balance_rule(rules, account, side_of(amount), analytic, client_rules)
+        rule = balance_rule(rules, account, side_of(amount), analytic, client_rules, name)
         if rule is None:
             out["unmapped"].append({"account": account, "analytic": analytic, "name": name, "amount": amount})
             return
         if rule["target"] == "—":
             out["excluded"].append({"account": account, "analytic": analytic, "amount": amount, "note": rule.get("note", "")})
             return
+        said = f" „{says(rule['words'], name)}“" if rule.get("words") else ""
         _put(out, sheet, rule["target"], amount, {"account": account, "analytic": analytic,
-                                                   "rule": rule["account"] + (" (клиент)" if rule in client_rules else "")})
+                                                   "rule": rule["account"] + said + (" (клиент)" if rule in client_rules else "")})
         if rule.get("check") == "yes":
             out["confirm"].append({"account": account, "analytic": analytic, "rule": rule["account"],
                                    "note": rule.get("note") or "да се потвърди", "target": rule["target"],
@@ -139,7 +155,7 @@ def balance(data, accounts, client_rules=(), allocations=(), difference_line=Non
         nonzero = net or any(x["closing"] for x in acc.get("analytics", []))
         if not nonzero:
             continue
-        rule = balance_rule(rules, account, side_of(net), "", client_rules)
+        rule = balance_rule(rules, account, side_of(net), "", client_rules, acc.get("name", ""))
         level = rule["level"] if rule else ""
         if level == "group":
             g = groups.setdefault(rule["account"], {"net": ZERO, "accounts": []})
@@ -191,14 +207,19 @@ def balance(data, accounts, client_rules=(), allocations=(), difference_line=Non
 
 
 # ----------------------------------------------------------------------------- the ОПР
-def income_rule(rules, account, counter):
-    best, key = None, None
+def income_rule(rules, account, counter, names=None):
+    """The rule for one side of a correspondence: one for the counter-account first, then one for the words of a
+    name, then the longest account. names: {account: its name}."""
+    best, key, names = None, None, names or {}
     for r in rules:
         if not account.startswith(r["account"]):
             continue
         if r["counter"] and not counter.startswith(r["counter"]):
             continue
-        k = (bool(r["counter"]), len(r["account"]), len(r["counter"]))
+        words, counter_words = r.get("words"), r.get("counter_words")
+        if words and not says(words, names.get(account)) or counter_words and not says(counter_words, names.get(counter)):
+            continue
+        k = (bool(r["counter"]), bool(words or counter_words), len(r["account"]), len(r["counter"]))
         if key is None or k > key:
             best, key = r, k
     return best
@@ -210,10 +231,10 @@ def is_result_account(account):
     return account[:1] in "67" and account[:2] not in ("61", "65", "75")
 
 
-def income(data, pairs, client_rules=(), lines=()):
+def income(data, pairs, client_rules=(), lines=(), names=None):
     """The ОПР lines from correspondences: pairs [(debit account, credit account, amount, ref)], and lines
     [(account, counter, side, amount, ref)]: single sides of the entries that could not be paired, each one
-    whose ОПР line is the same whatever its counter (unpaired_lines).
+    whose ОПР line is the same whatever its counter (unpaired_lines). names: {account: its name}.
     → {values: {line: amount}, trace: {line: [{account, counter, amount, ref}]}, unmapped, checks}"""
     statement = data["statement"]
     rules = list(client_rules) + data["income_rules"]
@@ -223,7 +244,7 @@ def income(data, pairs, client_rules=(), lines=()):
     flagged = set()
     moves = [m for d, k, amount, ref in pairs for m in ((d, k, "Дт", amount, ref), (k, d, "Кт", amount, ref))]
     for account, counter, side, amount, ref in moves + list(lines):
-        rule = income_rule(rules, account, counter)
+        rule = income_rule(rules, account, counter, names)
         if rule is None:
             if is_result_account(account):
                 unmapped[(account, counter, side)] += amount
@@ -302,7 +323,7 @@ def journal_pairs(journal, start=None, end=None):
     return out, unpaired
 
 
-def unpaired_lines(data, unpaired, client_rules=()):
+def unpaired_lines(data, unpaired, client_rules=(), names=None):
     """What the ОПР can take from the entries that cannot be paired: a line whose rule (line and
     direction) is the same against every account of the entry's other side. Payroll — Дт 604 and 605 /
     Кт 421, 461 and 4631 — gives 604 whole; 605 has a line of its own against 461 (the pensions), so it is
@@ -315,13 +336,18 @@ def unpaired_lines(data, unpaired, client_rules=()):
             others = sorted({x["account"] for x in entry_lines if x["side"] != l["side"]})
             side = "Дт" if l["side"] == "D" else "Кт"
             found = {(r["target"], r["direction"]) if r else None
-                     for r in (income_rule(rules, l["account"], c) for c in others)}
+                     for r in (income_rule(rules, l["account"], c, names) for c in others)}
             if len(found) == 1:
                 lines.append((l["account"], others[0], side, l["amount"], ref))
             else:
                 doubtful.append({"account": l["account"], "side": side, "amount": l["amount"],
                                  "counters": others, "ref": ref})
     return lines, doubtful
+
+
+def account_names(book, last=-1):
+    """{account: its name} of the ведомост."""
+    return {code: a["name"] for code, a in book["periods"][last]["accounts"].items()}
 
 
 def ledger_pairs(ledger):
@@ -371,12 +397,12 @@ def main(argv=None):
     if jfiles:
         journal = books.read_journals(jfiles)
         prs, unpaired = journal_pairs(journal, p0["start"], p1["end"])
-        lines, doubtful = unpaired_lines(data, unpaired)
+        lines, doubtful = unpaired_lines(data, unpaired, (), account_names(book))
     elif ledger:
         prs, lines = ledger_pairs(ledger), []
     else:
         prs, lines = [], []
-    opr = income(data, prs, (), lines) if prs or lines else None
+    opr = income(data, prs, (), lines, account_names(book)) if prs or lines else None
     if a.json:
         print(json.dumps({"balance": bal, "opr": opr}, ensure_ascii=False, default=str, indent=1))
         return 0

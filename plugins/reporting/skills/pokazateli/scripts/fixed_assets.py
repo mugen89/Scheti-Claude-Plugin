@@ -33,6 +33,7 @@ from decimal import Decimal
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
 import books  # noqa: E402
+import checked as CH  # noqa: E402
 import report as R  # noqa: E402
 import rounding  # noqa: E402
 import sheets as S  # noqa: E402
@@ -59,6 +60,7 @@ COLUMNS = [
 MOVE_COLS = {VALUE: ("2", "3", "5", "6"), DEPR: ("9", "10", "12", "13")}
 SIGN = {"2": 1, "3": -1, "5": 1, "6": -1, "9": 1, "10": -1, "12": 1, "13": -1}
 TOP = "А-Б"
+CHARGED = "Р-4-а-аа"                                  # the depreciation in the ОПР
 
 
 def load(folder=None):
@@ -68,6 +70,18 @@ def load(folder=None):
 
 def kind_of(account):
     return DEPR if account.startswith("24") else VALUE
+
+
+def own_rule(rules, account, side, counter):
+    """The client's rule for a movement: the longest account, then the longest counter-account, then the named side."""
+    best, key = None, None
+    for r in rules or []:
+        if (account.startswith(r["account"]) and counter.startswith(r.get("counter") or "")
+                and r["side"] in ("±", side)):
+            k = (len(r["account"]), len(r.get("counter") or ""), r["side"] != "±")
+            if key is None or k > key:
+                best, key = r, k
+    return best
 
 
 def rule_for(rules, kind, side, counter):
@@ -103,7 +117,8 @@ def leaves(sheet):
 
 def compute(model, data_folder=None):
     """{lines, kids, items: [{line, account, analytic, label, kind, start, end}], moves: [...], eur: {(line, col)},
-    k: {(line, col)}, start/end per line and kind, notes}"""
+    k: {(line, col)}, start/end per line and kind, notes, inside: [{line, kind, debit, credit, amount}] — what moved
+    between two accounts of one line, which is no movement of the line}"""
     rules = load(data_folder)
     data, client = model["data"], model["client"]
     sheet = data["sheet"]
@@ -133,13 +148,16 @@ def compute(model, data_folder=None):
         if any(it["account"] == account for it in items.values()):
             continue
         side = "Кт" if kind_of(account) == DEPR else "Дт"
-        r = ST.balance_rule(data["balance_rules"], account, side, "", client["balance_rules"])
+        r = ST.balance_rule(data["balance_rules"], account, side, "", client["balance_rules"], acc.get("name", ""))
         if r and r["target"] in in_section:
             whole[account] = r["target"]
             items[(r["target"], account, "", "account")] = {
                 "line": r["target"], "account": account, "analytic": "", "how": "account", "kind": kind_of(account),
                 "start": ZERO, "end": ZERO, "name": acc.get("name", "")}
-    moves, notes = [], []
+    moves, notes, inside = [], [], []
+
+    def own(account, side, counter):
+        return own_rule(client.get("asset_rules"), account, side, counter)
     has_journal = bool(model["files"]["хронология"])
     if has_journal:
         for index, e in model["entries"]:
@@ -152,8 +170,10 @@ def compute(model, data_folder=None):
                     if line is None:
                         continue
                     if whole.get(counter) == line and kind_of(counter) == kind_of(account):
-                        continue                                  # within the line: not a movement
-                    moves.append(_move(rules, ref, line, account, counter, side, amount, dr, kr))
+                        if side == "Дт":                          # within the line: not a movement of it
+                            inside.append({"line": line, "kind": kind_of(account), "debit": dr, "credit": kr, "amount": amount})
+                        continue
+                    moves.append(_move(rules, ref, line, account, counter, side, amount, dr, kr, own(account, side, counter)))
             for l in rest:
                 line = whole.get(l["account"])
                 if line is None:
@@ -161,7 +181,8 @@ def compute(model, data_folder=None):
                 side = "Дт" if l["side"] == "D" else "Кт"
                 others = "+".join(sorted({x["account"] for x in rest if x["side"] != l["side"]}))
                 dr, kr = (l["account"], others) if side == "Дт" else (others, l["account"])
-                moves.append(_move(rules, ref, line, l["account"], others, side, l["amount"], dr, kr))
+                moves.append(_move(rules, ref, line, l["account"], others, side, l["amount"], dr, kr,
+                                   own(l["account"], side, others)))
     else:
         for account, line in whole.items():
             acc = model["accounts"][account] if account in model["accounts"] else None
@@ -171,7 +192,7 @@ def compute(model, data_folder=None):
                    "number": "", "partner": ""}
             for side, amount in (("Дт", acc["debit"]), ("Кт", acc["credit"])):
                 if amount:
-                    moves.append(_move(rules, ref, line, account, "", side, amount, "", ""))
+                    moves.append(_move(rules, ref, line, account, "", side, amount, "", "", own(account, side, "")))
     # an analytic or an allocation moves by the change of its balance
     for it in items.values():
         if it["how"] == "account":
@@ -181,10 +202,12 @@ def compute(model, data_folder=None):
             continue
         col = ("2" if change > 0 else "3") if it["kind"] == VALUE else ("9" if change > 0 else "10")
         label = "разпределение" if it["how"] == "allocation" else f"аналитичност {it['analytic']}"
+        side = "Дт" if change > 0 else "Кт"
+        rule = own(it["account"], side, "")
         moves.append({"entry": None, "id": "салдо", "no": "", "date": None, "document": f"изменение ({label})",
                       "number": "", "partner": it["analytic"], "debit": "", "credit": "", "line": it["line"],
-                      "account": it["account"], "kind": it["kind"], "side": "Дт" if change > 0 else "Кт",
-                      "counter": "", "amount": abs(change), "column": col, "rule": "изменение на салдото",
+                      "account": it["account"], "kind": it["kind"], "side": side, "counter": "", "amount": abs(change),
+                      "column": rule["column"] if rule else col, "rule": "клиент" if rule else "изменение на салдото",
                       "note": "сумата е на счетоводителя (или по аналитичност) — движението е разликата в салдото",
                       "check": False})
     eur = defaultdict(lambda: ZERO)
@@ -196,7 +219,7 @@ def compute(model, data_folder=None):
     for it in items.values():
         start[(it["line"], it["kind"])] += it["start"]
         end[(it["line"], it["kind"])] += it["end"]
-    k = {}
+    k, rounded = {}, []
     bk0, bk1 = b["prior_thousands"]["lines"], b["thousands"]["lines"]
     for line in lines:
         depr = start[(line, DEPR)] or end[(line, DEPR)] or any(eur[(line, c)] for c in MOVE_COLS[DEPR])
@@ -206,23 +229,90 @@ def compute(model, data_folder=None):
             g0, g1 = int(bk0.get(line, 0)), int(bk1.get(line, 0))
         d0, d1 = g0 - int(bk0.get(line, 0)), g1 - int(bk1.get(line, 0))
         k[(line, "1")], k[(line, "8")] = g0, d0
-        for kind, total in ((VALUE, g1 - g0), (DEPR, d1 - d0)):
+        for kind, total, up, down in ((VALUE, g1 - g0, "2", "3"), (DEPR, d1 - d0, "9", "10")):
             atoms = [(c, SIGN[c] * eur[(line, c)] / THOUSAND) for c in MOVE_COLS[kind]]
-            for c, v in rounding.largest_remainder(atoms, total).items():
+            moved, left = rounding.movements(atoms, total, up, down)
+            if left:
+                rounded.append((line, up if left > 0 else down, abs(left)))
+            for c, v in moved.items():
                 k[(line, c)] = SIGN[c] * v
+    booked = _as_in_the_opr(model["opr"], lines, eur, k, start, end)
     for m in moves:
         if m.get("check"):
             notes.append(m)
-    return {"lines": lines, "kids": kids, "items": list(items.values()), "moves": moves, "eur": eur, "k": k,
-            "start": start, "end": end, "notes": notes, "journal": has_journal}
+    calc = {"lines": lines, "kids": kids, "items": list(items.values()), "moves": moves, "eur": eur, "k": k,
+            "start": start, "end": end, "notes": notes, "journal": has_journal, "inside": inside, "rounded": rounded,
+            "on_balance": {line: ((S.dec(b["prior"]["values"].get(line)), int(bk0.get(line, 0))),
+                                  (S.dec(b["current"]["values"].get(line)), int(bk1.get(line, 0)))) for line in lines}}
+    k.update(CH.cells(model, "fixed-assets", *made_of(calc)))
+    charged = sum(k[(line, "9")] for line in lines if eur[(line, "9")])
+    calc["charged"] = (charged, booked) if booked not in (None, charged) else None      # … and where the rounding leaves no way to it
+    return calc
 
 
-def _move(rules, ref, line, account, counter, side, amount, dr, kr):
+def _as_in_the_opr(opr, lines, eur, k, start, end):
+    """One amount is one number in the whole ГФО: when the depreciation charged is the ОПР's, its thousands are made the ОПР's too.
+    Every line is rounded on its own, and together they may be one off. One of them gives it up — with what was written off, or
+    with the cost at the end — where that costs the least; what the баланс shows stays as it is, and no number goes further than
+    the next one. → the ОПР's thousands; None when its amount is another."""
+    mine, t = [line for line in lines if eur[(line, "9")]], opr.get("thousands")
+    exact = S.dec((opr.get("values") or {}).get(CHARGED))
+    if not t or not mine or abs(sum(eur[(line, "9")] for line in mine) - exact) >= Decimal("0.005"):
+        return None
+    booked, tried = int(t["lines"].get(CHARGED, t["values"].get(CHARGED, 0))), dict(k)
+    left = booked - sum(k[(line, "9")] for line in mine)
+    step = 1 if left > 0 else -1
+
+    def price(value, true):
+        return rounding.error(value + step, true) - rounding.error(value, true) if abs(value + step - true) < 1 else None
+    for _ in range(abs(left)):
+        ways = []
+        for line in mine:
+            charged = price(tried[(line, "9")], eur[(line, "9")] / THOUSAND)
+            if charged is None:
+                continue
+            for col, way in (("10", step), ("2", step), ("3", -step)):
+                true, value = eur[(line, col)] / THOUSAND, tried[(line, col)] + way
+                if not true or abs(value - true) >= 1:
+                    continue
+                more = rounding.error(value, true) - rounding.error(value - way, true)
+                if col != "10":                                 # then the cost and the depreciation at the end are another too
+                    cost = tried[(line, "1")] + sum(SIGN[c] * tried[(line, c)] for c in MOVE_COLS[VALUE])
+                    worn = tried[(line, "8")] + sum(SIGN[c] * tried[(line, c)] for c in MOVE_COLS[DEPR])
+                    ends = [price(cost, end[(line, VALUE)] / THOUSAND), price(worn, end[(line, DEPR)] / THOUSAND)]
+                    if None in ends:
+                        continue
+                    more += sum(ends)
+                ways.append((charged + more, line, col, way))
+        if not ways:
+            break
+        _, line, col, way = min(ways)
+        tried[(line, "9")] += step
+        tried[(line, col)] += way
+    k.update(tried)
+    return booked
+
+
+def made_of(calc):
+    """What the form is made of: [(key, exact, thousands)] of its cells that are not a sum, key = (line, column), and of
+    the баланс's lines at both ends („салдо“)."""
+    amounts, taken = [], []
+    for line in calc["lines"]:
+        exact = {"1": calc["start"][(line, VALUE)], "8": calc["start"][(line, DEPR)],
+                 **{c: calc["eur"][(line, c)] for c in MOVE_COLS[VALUE] + MOVE_COLS[DEPR]}}
+        amounts += [((line, c), x, calc["k"][(line, c)]) for c, x in exact.items()]
+        taken += [((line, when), *x) for when, x in zip(("салдо в началото", "салдо в края"), calc["on_balance"][line])]
+    return amounts, taken
+
+
+def _move(rules, ref, line, account, counter, side, amount, dr, kr, own=None):
+    """own: the client's rule for it, before the typical ones."""
     kind = kind_of(account)
-    r = rule_for(rules, kind, side, counter)
+    r = own or rule_for(rules, kind, side, counter)
+    what = f"клиент: {own['account']} {own['side']}" if own else f"{kind} {side}"
     return {**ref, "debit": dr, "credit": kr, "line": line, "account": account, "kind": kind, "side": side,
             "counter": counter, "amount": amount, "column": r["column"] if r else NONE,
-            "rule": f"{kind} {side}" + (f" / {r['counter']}" if r and r["counter"] else ""),
+            "rule": what + (f" / {r['counter']}" if r and r.get("counter") else ""),
             "note": (r.get("note") or "") if r else "няма правило", "check": bool(r and r.get("check") == "yes")}
 
 
@@ -466,6 +556,14 @@ def _checks(bk, calc, cells, cells_k):
     remarks.append({"group": "ДА", "ok": None, "text":
                     "в хиляди отчетната стойност на всеки ред е закръглена сама, а амортизацията е разликата до "
                     "баланса — така колона 15 е редът от баланса (ВО-11)"})
+    for line, column, by in calc["rounded"]:
+        remarks.append({"group": "ДА", "ok": None, "text": f"{line}: движение няма, а балансът закръглява реда на "
+                        f"{calc['on_balance'][line][0][1]} и {calc['on_balance'][line][1][1]} хил. — разликата от {by} хил. е в "
+                        f"колона {column}, само в хиляди"})
+    if calc["charged"]:
+        remarks.append({"group": "ДА", "ok": None, "text": f"начислената амортизация в хиляди е {calc['charged'][0]}, а в ОПР — {calc['charged'][1]}: "
+                        "точните суми са равни, а разликата е от закръглението по редове"})
+    remarks += CH.check(m, "fixed-assets", CH.cell_figures(*made_of(calc)))
     g0 = sum((v for (l, kind), v in calc["start"].items() if kind == VALUE), ZERO)
     g1 = sum((v for (l, kind), v in calc["end"].items() if kind == VALUE), ZERO)
     d0 = sum((v for (l, kind), v in calc["start"].items() if kind == DEPR), ZERO)
@@ -499,5 +597,7 @@ def _guide(bk, calc):
         "• Хилядите са ROUND на сумите до цент; поправките от закръгляването са в самата формула (+1 / −1). "
         "Отчетната стойност е закръглена сама, амортизацията стига до баланса.",
         "• След смяна на колона поправките остават, където са били: ако контролата в хиляди покаже ✗, кажете на "
-        "Claude кое движение е в друга колона и защо — то се записва за разработчика.",
+        "Claude — изгражда справката отново с новата колона като правило на клиента и хилядите пак се засичат.",
+        "• Кажете на Claude кое движение е в друга колона и защо — то става правило на клиента и следващата справка "
+        "го ползва.",
     ])

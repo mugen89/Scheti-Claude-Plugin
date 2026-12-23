@@ -14,6 +14,7 @@ and the skill `dalgotraini-aktivi`.
 3. The movements
 4. Thousands and the checks
 5. The workbook
+6. The client's rules
 
 ## 1. The form
 
@@ -95,3 +96,23 @@ the dates, or a movement has no rule.
 | Контроли, Списъци, Указания | the checks, the drop-down's list, the guide |
 
 Changing a „Колона“ moves the amount and recalculates both forms.
+
+## 6. The client's rules
+
+In `reporting.json` (`outputs.md` §4):
+
+```json
+"asset_rules": [
+  {"account": "205", "counter": "609", "side": "Кт", "column": "6", "note": "обезценка"}
+]
+```
+
+- `account`, `counter`: account prefixes; `counter` empty for any;
+- `side`: the asset account's side (Дт, Кт or ±);
+- `column`: 2, 3, 5 or 6 for a value account, 9, 10, 12 or 13 for a
+  depreciation one, or „—“ (not a movement).
+
+A client's rule wins over the typical ones; the longest account wins, then the
+longest counter-account. A column chosen in „Движения“ becomes such a rule when
+the workbook is given back (`workflow.md` §8). It holds for every movement with
+the same account, side and counter-account.

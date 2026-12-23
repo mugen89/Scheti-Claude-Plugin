@@ -9,7 +9,8 @@ Sheets:
                          sum, the thousands and the rounding correction, for both columns;
   Контроли               the checks (report.checks), and what is left for the accountant to confirm;
   Данни                  the firm, the period, the files, the figures for the category.
-Totals are formulas over the lines, with their values, so the forms stay right when a line is edited.
+Totals are formulas over the lines, with their values, so the forms stay right when a line is edited: a line
+is the sum of its „в т.ч.“ parts where they are all of it, and „до 1 година“ is the line less „над 1 година“.
 """
 from __future__ import annotations
 
@@ -70,7 +71,8 @@ def subtree(rows, kids, code):
 # ----------------------------------------------------------------------------- the баланс, as rows
 def balance_rows(model, side):
     """The rows of one side of the баланс as printed: [{kind (head, line, part, due, total, grand), code,
-    text, level, cur: (exact, thousands), pri: (exact, thousands), sums: [row indices it adds]}]."""
+    text, level, cur: (exact, thousands), pri: (exact, thousands), sums: [row indices it adds], or by column
+    {"cur", "pri"}, less: (row, row) — the first less the second}]."""
     sheet = model["data"]["sheet"]
     kids = children(sheet)
     b = model["balance"]
@@ -95,10 +97,13 @@ def balance_rows(model, side):
                      "line_kind": sheet[code]["kind"], **amounts(code, due)})
         return len(rows) - 1
 
+    dues = {}
+
     def due_rows(code, level):
         if rounding.is_split(sheet, code):
-            add("due", code, "до 1 година", level + 1, "до")
-            add("due", code, "над 1 година", level + 1, "над")
+            within, after = (add("due", code, f"{d} 1 година", level + 1, d) for d in rounding.DUE)
+            rows[within]["less"] = (within - 1, after)
+            dues.setdefault(sheet[code]["parent"], []).append((within, after))
         elif sheet[code].get("maturity") == "over1" and any(model["balance"][o].get(code) for o in ("over1", "prior_over1")):
             add("due", code, "в т.ч. над 1 година", level + 1, "над")
 
@@ -110,20 +115,34 @@ def balance_rows(model, side):
             parts = [walk(k, level + 1) for k in ks]
             t = add("total", code, total_label(r), level, sums=[p for p in parts if p is not None])
             if code == "П-В":
-                add("due", code, "в т.ч. до 1 година", level + 1, "до")
-                add("due", code, "в т.ч. над 1 година", level + 1, "над")
+                for j, d in enumerate(rounding.DUE):
+                    add("due", code, f"в т.ч. {d} 1 година", level + 1, d, [pair[j] for pair in dues.get(code, [])])
             return t
         kind = "part" if r["kind"] in ("part", "incl") else "line"
         i = add(kind, code, r["text"], level)
         if kind == "line":
             due_rows(code, level)
+        parts = []
         for k in ks:
+            first = len(rows)
             walk(k, level + 1)
+            if sheet[k]["kind"] != "incl":
+                parts.append(first)
+        rows[i]["sums"] = whole_of_parts(rows, i, parts)
         return i if kind == "line" else None             # a part is shown, not added
 
     tops = [walk(k, 0) for k in kids[side]]
     add("grand", side, TOTAL_TEXT[side], 0, sums=[t for t in tops if t is not None])
     return rows
+
+
+def whole_of_parts(rows, i, parts):
+    """{"cur" / "pri": the rows of the parts} for the columns where the parts are the whole of the line, to the
+    cent and in thousands: there the line is their sum."""
+    if not parts:
+        return {}
+    return {col: parts for col in ("cur", "pri")
+            if all(sum((rows[p][col][j] for p in parts), ZERO) == rows[i][col][j] for j in (0, 1))}
 
 
 # ----------------------------------------------------------------------------- the ОПР, as rows
@@ -156,9 +175,14 @@ def income_rows(model, side_codes, total):
                     "pri": (pri.get(code, ZERO), kl0.get(code, kpri.get(code, 0)))})
 
     def walk(code, level):
+        i = len(out)
         add("line" if level == 0 else "part", code, level)
+        parts = []
         for k in kids[code]:
+            if rows[k]["kind"] != "incl":
+                parts.append(len(out))
             walk(k, level + 1)
+        out[i]["sums"] = whole_of_parts(out, i, parts)
 
     for c in side_codes:
         walk(c, 0)
@@ -291,11 +315,17 @@ def _put_rows(ws, st, rows, at, col, exact, colour):
             value = r[which][0] if exact else r[which][1]
             c = col + 2 + j
             style = st.cell(colour, tone, "money", exact, prior=j == 1, due=due)
-            if r.get("sums"):
-                refs = ",".join(X.ref(at[s], c) for s in r["sums"])
-                ws.set(row, c, X.Formula(f"SUM({refs})", value), style)
-            else:
-                ws.set(row, c, value, style)
+            formula = _over_rows(r, which, lambda i, c=c: X.ref(at[i], c))
+            ws.set(row, c, X.Formula(formula, value) if formula else value, style)
+
+
+def _over_rows(r, which, ref):
+    """The formula of a row over other rows of its block (sums, less), or None; ref: row index → the cell."""
+    if r.get("less"):
+        return "-".join(ref(i) for i in r["less"])
+    sums = r.get("sums") or []
+    sums = sums.get(which) if isinstance(sums, dict) else sums
+    return f"SUM({','.join(ref(i) for i in sums)})" if sums else None
 
 
 def _sign(ws, st, model, row):
@@ -328,7 +358,7 @@ def _income_sheet(wb, st, model, exact):
         n = max(len(left), len(right))
         for rows, col in ((left, 1), (right, 6)):
             for i, r in enumerate(rows):
-                _income_cell(ws, st, row + i, col, r, exact, placed)
+                _income_cell(ws, st, row + i, col, r, exact, placed, first=row)
         row += n
         for code, col in ((ltotal, 1), (rtotal, 6)):
             if code:
@@ -343,14 +373,14 @@ def _income_sheet(wb, st, model, exact):
     return ws
 
 
-def _income_cell(ws, st, row, col, r, exact, placed, statement=None):
+def _income_cell(ws, st, row, col, r, exact, placed, statement=None, first=0):
     colour, tone = INCOME_COLOUR[r["code"][0]], income_tone(r)
     ws.set(row, col, r["text"], st.cell(colour, tone, "text", exact, level=r["level"]))
     ws.set(row, col + 1, r["code"], st.cell(colour, tone, "code", exact))
     for j, which in enumerate(("cur", "pri")):
         c = col + 2 + j
         value = r[which][0] if exact else r[which][1]
-        formula = None
+        formula = _over_rows(r, which, lambda i, c=c: X.ref(first + i, c))
         if statement is not None:
             formula = _income_formula(r["code"], statement, placed, c)
         ws.set(row, c, X.Formula(formula, value) if formula else value,

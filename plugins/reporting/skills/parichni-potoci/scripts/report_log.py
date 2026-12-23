@@ -14,8 +14,10 @@ import plugin's:
     scheti-clients/
       123456786/
         reporting.json            the client's rules and the amounts no export holds (report.py)
+        reporting-checked.json    the reports the accountant went through and gave back (checked.py)
+        annual.json               the answers for the yearly reports: the ГОД, the приложение (annual.py)
         reporting-history.jsonl   one line per run of report.py: a report built, a workbook read back,
-                                  rules saved, files it could not read, a failure
+                                  rules saved, a report given back, files it could not read, a failure
       _feedback/
         reporting-feedback.jsonl  the accountants' feedback and decisions on the reports (R-0001 …)
 
@@ -27,6 +29,8 @@ An entry (JSON; only "what" is required):
 
     {"type": "грешка",                  грешка | решение | предложение | добре
      "skill": "otcheti",
+     "report": "ГФО",                   ГФО, ОПП, ОСК, ДА, показатели, ГОД, приложение …
+     "by": "…",                         who went through the report
      "client": {"eik": "123456786", "name": "Примерна фирма ООД"},
      "date": "2026-12-31",              the report's date
      "file": "Отчети … .xlsx",          the output or the export (name only)
@@ -45,8 +49,9 @@ the accountant typed. Folders are never exported, only file names.
 
 --anonymize is for a log that leaves the office: clients become „клиент 1, 2 …" (in their columns and
 wherever their name or ЕИК stands in a text), the partners named in the checks and the rules
-„контрагент 1, 2 …", files „файл 1, 2 …", numbers of 9–13 digits „[номер]". Other names in the texts (a
-person, an address) cannot be found by a script: read the export and hide them with --hide.
+„контрагент 1, 2 …", who went through the reports „проверяващ 1, 2 …", files „файл 1, 2 …", numbers of
+9–13 digits „[номер]". Other names in the texts (a person, an address) cannot be found by a script: read
+the export and hide them with --hide.
 """
 from __future__ import annotations
 
@@ -75,7 +80,7 @@ EIK = re.compile(r"\d{9}|\d{10}|\d{13}")
 NO_CHANGES = "Няма промени спрямо правилата."          # workbook.describe_changes, when nothing changed
 OUTPUT_WORDS = {"forms": "Отчети", "mapping": "Съпоставяне", "explorer": "Разгъваем отчет",
                 "cashflow": "Парични потоци", "equity": "Собствен капитал", "fixed-assets": "Дълготрайни активи",
-                "ratios": "Показатели"}
+                "ratios": "Показатели", "god": "ГОД", "notes": "Приложение"}
 
 
 # ----------------------------------------------------------------------------- where
@@ -232,7 +237,7 @@ def report_entry(model, outputs, out_folder=None):
              "names": named(model, texts)}
     if reports:
         entry["reports"] = reports
-    for key in ("cash_flow_rules", "equity_rules"):
+    for key in ("cash_flow_rules", "equity_rules", "asset_rules"):
         if client.get(key):
             entry["rules"][key.replace("_rules", "")] = len(client[key])
     return entry
@@ -246,6 +251,20 @@ def readback_entry(model, workbook, described, saved):
             "changes": [x for x in lines if not x.startswith("!")],
             "warnings": [x.lstrip("!").strip() for x in lines if x.startswith("!")],
             "names": named(model, lines)}
+
+
+def returned_entry(model, report, workbook, recorded, changes, warnings):
+    """What returned.py records for a report the accountant gave back: recorded as checked, or what stopped it. The
+    texts are without the amounts the accountant typed."""
+    return {"event": "прегледан" if recorded else "върнат", "firm": model["firm"], "to": _iso(model["end"]),
+            "report": report, "workbook": os.path.basename(workbook), "changes": changes, "warnings": warnings,
+            "names": named(model, changes + warnings)}
+
+
+def answers_entry(model, report, saved, changes, warnings):
+    """What the accountant answered in the conversation with Claude; no document was given back."""
+    return {"event": "отговори", "firm": model["firm"], "to": _iso(model["end"]), "report": report, "saved": saved,
+            "changes": changes, "warnings": warnings, "names": named(model, changes + warnings)}
 
 
 def error_entry(files, error, crashed=False):
@@ -300,6 +319,8 @@ def add(root, entry):
         "at": _now(),
         "type": kind,
         "skill": str(entry.get("skill") or "").strip(),
+        "report": str(entry.get("report") or "").strip(),
+        "by": str(entry.get("by") or "").strip(),
         "client": {"eik": re.sub(r"\D", "", str(client.get("eik") or "")), "name": str(client.get("name") or "").strip()},
         "date": _date_text(entry.get("date")),
         "file": os.path.basename(str(entry.get("file") or "").strip()),
@@ -332,6 +353,10 @@ def client_summary(root, eik, feedback=None):
     rules = _read_json(os.path.join(root, eik, CLIENT_FILE))
     if not history and rules is None:
         return None
+    annual = _read_json(os.path.join(root, eik, "annual.json")) or {}    # annual.py: the rules of the ГОД and of the приложение
+    for key, report in (("god_rules", "god"), ("notes_rules", "notes")):
+        yearly = [r for r in (annual.get(report) or {}).get("rules") or [] if isinstance(r, dict)]
+        rules = {**(rules or {}), key: yearly} if yearly else rules
     names = []
     for n in [(rules or {}).get("firm")] + [h.get("firm") for h in reversed(history)]:
         if n and n not in names:
@@ -364,8 +389,34 @@ def _day(iso):
         return str(iso or "")
 
 
+RULE_LISTS = ("balance_rules", "income_rules", "cash_flow_rules", "equity_rules", "asset_rules", "god_rules", "notes_rules")
+SETTLED = "сделки"                                       # the приложение's rules whose row is a related party's name
+
+
 def _own_rules(rules):
-    return len((rules or {}).get("balance_rules") or []) + len((rules or {}).get("income_rules") or [])
+    rules = rules or {}
+    return sum(len(rules.get(key) or []) for key in RULE_LISTS) + bool(rules.get("cash_flow_asset_vat"))
+
+
+def _separate_rules(rules):
+    """The rules of the separate reports: [(report, account, side / counter-account, partner, line, note)]."""
+    out = []
+    for r in rules.get("cash_flow_rules") or []:
+        out.append(("ОПП", r.get("account", ""), r.get("direction") or "±", r.get("partner", ""), r.get("line", ""),
+                    r.get("note", "")))
+    if rules.get("cash_flow_asset_vat"):
+        out.append(("ОПП", "ДДС на активите", "по фактурите", "", str(rules["cash_flow_asset_vat"]), ""))
+    for report, key, line in (("ОСК", "equity_rules", "row"), ("ДА", "asset_rules", "column")):
+        for r in rules.get(key) or []:
+            out.append((report, r.get("account", ""), "/".join(x for x in (r.get("counter", ""), r.get("side") or "±") if x),
+                        "", str(r.get(line, "")), r.get("note", "")))
+    for r in rules.get("god_rules") or []:
+        out.append(("ГОД", r.get("account", ""), f"ред {r.get('of', '')}", r.get("analytic", ""), r.get("code", ""),
+                    r.get("note", "")))
+    for r in rules.get("notes_rules") or []:
+        out.append(("Приложение", r.get("account", ""), f"таблица {r.get('table', '')}", r.get("analytic", ""),
+                    str(r.get("row", "")).lstrip("="), ""))
+    return out
 
 
 def print_clients(root, clients):
@@ -394,6 +445,13 @@ def _event_line(h):
     if event in ("съпоставяне", "правила"):
         return (f"{when} {event} ({h.get('workbook', '')}) · промени {len(h.get('changes') or [])}, "
                 f"внимание {len(h.get('warnings') or [])} · {h.get('plugin', '')}")
+    if event in ("прегледан", "върнат"):
+        return (f"{when} {event}: {h.get('report', '')} към {_day(h.get('to'))} ({h.get('workbook', '')}) · промени "
+                f"{len(h.get('changes') or [])}, внимание {len(h.get('warnings') or [])} · {h.get('plugin', '')}")
+    if event == "отговори":
+        return (f"{when} отговори в разговора: {h.get('report', '')} към {_day(h.get('to'))} · "
+                f"{'записани' if h.get('saved') else 'не са записани'} {len(h.get('changes') or [])}, внимание "
+                f"{len(h.get('warnings') or [])} · {h.get('plugin', '')}")
     return f"{when} {event}: {h.get('error', '')} · {h.get('plugin', '')}"
 
 
@@ -413,6 +471,8 @@ def print_show(s, everything=False):
         for r in i:
             print(f"  ОПР: {r.get('account')}{'/' + r['counter'] if r.get('counter') else ''} "
                   f"({r.get('direction') or ''}) → {r.get('target')}{' — ' + r['note'] if r.get('note') else ''}")
+        for report, account, side, partner, line, note in _separate_rules(rules):
+            print(f"  {report}: {account}{' ' + partner if partner else ''} ({side}) → {line}{' — ' + note if note else ''}")
     history = s["history"] if everything else s["history"][-15:]
     print(f"История: {len(s['history'])} записа" + ("" if everything or len(s["history"]) <= 15 else ", последните 15"))
     for h in history:
@@ -472,7 +532,7 @@ class Cleaner:
     def __init__(self, anonymize=False, hide=()):
         self.anonymize = anonymize
         self.hide = [h for h in (str(x).strip() for x in hide) if h]
-        self.labels, self.eiks, self.names, self.partners, self.files = {}, {}, {}, {}, {}
+        self.labels, self.eiks, self.names, self.partners, self.files, self.testers = {}, {}, {}, {}, {}, {}
 
     def client(self, eik, names=()):
         if not self.anonymize:
@@ -493,6 +553,16 @@ class Cleaner:
         if not self.anonymize or not name:
             return name
         return self.partners.setdefault(name.casefold(), f"контрагент {len(self.partners) + 1}")
+
+    def tester(self, name):
+        """Who goes through the reports: a label too, and in the texts."""
+        name = str(name or "").strip()
+        if not self.anonymize or not name:
+            return name
+        label = self.testers.setdefault(name.casefold(), f"проверяващ {len(self.testers) + 1}")
+        for v in name_variants(name):
+            self.names.setdefault(v.casefold(), label)
+        return label
 
     def file(self, name):
         name = os.path.basename(str(name or ""))
@@ -550,13 +620,13 @@ def _details(h):
                          + "".join(f"\n- ✗ {t}" for t in r.get("bad") or [])
                          + "".join(f"\n- ? {t}" for t in r.get("info") or []))
         return "\n".join(parts)
-    if h.get("event") in ("съпоставяне", "правила"):
+    if h.get("event") in ("съпоставяне", "правила", "прегледан", "върнат", "отговори"):
         parts = []
         if h.get("changes"):
             parts.append("промени:\n" + "\n".join(f"- {t}" for t in h["changes"]))
         if h.get("warnings"):
             parts.append("внимание:\n" + "\n".join(f"- {t}" for t in h["warnings"]))
-        return "\n".join(parts) or NO_CHANGES
+        return "\n".join(parts) or ("без промени" if h.get("report") else NO_CHANGES)
     return h.get("error", "") + ("\n" + "\n".join(h["where"]) if h.get("where") else "")
 
 
@@ -575,6 +645,7 @@ def collect(root, since=None, only=None, anonymize=False, hide=()):
         c = f.get("client") or {}
         if c.get("eik") not in clients:
             cl.client(c.get("eik", ""), [c["name"]] if c.get("name") else [])
+        cl.tester(f.get("by"))
     for c in clients.values():
         if only and c["eik"] != only:
             continue
@@ -584,6 +655,11 @@ def collect(root, since=None, only=None, anonymize=False, hide=()):
         for r in (c["rules"] or {}).get("balance_rules") or []:
             if r.get("analytic"):
                 cl.partner(r["analytic"])
+        for r in _separate_rules(c["rules"] or {}):
+            cl.partner(r[3])
+        for r in (c["rules"] or {}).get("notes_rules") or []:
+            if r.get("table") == SETTLED and r.get("row") != "–":
+                cl.partner(r.get("row"))
 
     def who(eik, name):
         label = cl.client(eik, [name] if name else [])
@@ -594,7 +670,8 @@ def collect(root, since=None, only=None, anonymize=False, hide=()):
         c = f.get("client") or {}
         eik, name = who(c.get("eik", ""), c.get("name", ""))
         fb_rows.append({"id": f.get("id", ""), "at": f.get("at", ""), "type": f.get("type", ""),
-                        "skill": f.get("skill", ""), "client_eik": eik, "client_name": name,
+                        "skill": f.get("skill", ""), "report": f.get("report", ""), "by": cl.tester(f.get("by", "")),
+                        "client_eik": eik, "client_name": name,
                         "date": f.get("date", ""), "file": cl.file(f.get("file", "")),
                         "line": f.get("line", ""), "account": cl.text(f.get("account", "")),
                         "what": cl.text(f.get("what", "")), "correct": cl.text(f.get("correct", "")),
@@ -619,7 +696,7 @@ def collect(root, since=None, only=None, anonymize=False, hide=()):
             history_rows.append({
                 "at": h.get("at", ""), "client_eik": eik, "client_name": name, "event": h.get("event", ""),
                 "to": h.get("to", ""), "files": "\n".join(names),
-                "outputs": ", ".join(OUTPUT_WORDS.get(o, o) for o in h.get("outputs") or []),
+                "outputs": ", ".join(OUTPUT_WORDS.get(o, o) for o in h.get("outputs") or []) or h.get("report", ""),
                 "assets": _amount(totals.get("актив")), "liabilities": _amount(totals.get("пасив")),
                 "result": _amount(totals.get("резултат")),
                 "ok": checks.get("ok"), "bad": checks.get("bad"), "info": checks.get("info"),
@@ -632,11 +709,17 @@ def collect(root, since=None, only=None, anonymize=False, hide=()):
             rule_rows.append({"client_eik": eik, "client_name": name, "kind": "ОПР", "account": r.get("account", ""),
                               "side": "/".join(x for x in (r.get("counter", ""), r.get("direction", "")) if x),
                               "partner": "", "line": r.get("target", ""), "note": cl.text(r.get("note", ""))})
+        for report, account, side, partner, line, note in _separate_rules(c["rules"] or {}):
+            rule_rows.append({"client_eik": eik, "client_name": name, "kind": report, "account": account, "side": side,
+                              "partner": cl.partner(partner), "line": cl.text(line), "note": cl.text(note)})
         for day, d in sorted(((c["rules"] or {}).get("dates") or {}).items()):
             given = [f"разпределение {a.get('account', '')} → {a.get('target', '')}" for a in d.get("allocations") or []]
             given += [f"над 1 г. на {line}" for line in (d.get("over1") or {})]
             if d.get("opr"):
                 given.append(f"ОПР на предходната година ({len(d['opr'])} реда)")
+            if d.get("cash_flow"):
+                given.append(f"ОПП на предходната година ({len(d['cash_flow'])} реда)")
+            given += [f"ОПП: част от {p.get('account', '')} → {p.get('line', '')}" for p in d.get("cash_flow_parts") or []]
             for g in given:
                 rule_rows.append({"client_eik": eik, "client_name": name, "kind": "сума", "account": "",
                                   "side": "", "partner": "", "line": "", "note": f"към {_day(day)}: {g} — "
@@ -650,6 +733,7 @@ def collect(root, since=None, only=None, anonymize=False, hide=()):
 
 
 FB_COLUMNS = [("id", "№", 8), ("at", "кога", 16), ("type", "вид", 12), ("skill", "умение", 16),
+              ("report", "отчет", 12), ("by", "проверил", 16),
               ("client_eik", "ЕИК на клиента", 14), ("client_name", "клиент", 24), ("date", "отчет към", 11),
               ("file", "файл", 24), ("line", "ред", 11), ("account", "сметка / контрагент", 18),
               ("what", "какво не е наред (или въпросът)", 45), ("correct", "правилното (или отговорът)", 45),
@@ -734,6 +818,7 @@ def export(root, out, since=None, only=None, anonymize=False, hide=()):
                  ("Данни", "без книгите и без сумите, дадени от счетоводителя; папките са махнати, остават имената "
                   "на файловете"),
                  ("Клиенти и имена", "заменени с „клиент 1, 2…“ (и в текстовете), контрагентите — „контрагент 1, 2…“, "
+                  "проверяващите — „проверяващ 1, 2…“, "
                   "файловете — „файл 1, 2…“, номерата от 9–13 цифри — „[номер]“. Други имена в текстовете скриптът "
                   f"не намира сам: скрити ръчно (--hide) — {len(cl.hide)}. Сумите остават (итоговете и разликите "
                   "в проверките)." if anonymize else

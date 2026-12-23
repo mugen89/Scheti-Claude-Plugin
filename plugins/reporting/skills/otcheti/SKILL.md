@@ -1,6 +1,6 @@
 ---
 name: otcheti
-description: Builds a Bulgarian company's счетоводен баланс and отчет за приходите и разходите (ОПР), the core of the годишен финансов отчет (ГФО), as Excel forms from Счетоводство Плюс exports (аналитична оборотна ведомост, хронология, главна книга) — in thousands as filed and to the cent, with the comparatives, what every line is made of, and the checks. Use it whenever a Bulgarian accountant wants a баланс, an ОПР, a ГФО or a report during the year for a client, says things like „направи баланс и ОПР“, „ГФО за 2026“, „отчети към 30.09“, „закръгли до хиляди“, or attaches a ведомост and a хронология — even if they never name the program. For the workbook where the accountant confirms which account goes on which line use sapostavyane; for the report that opens every line down to the documents use razgavaem-otchet.
+description: Builds a Bulgarian company's счетоводен баланс and отчет за приходите и разходите (ОПР), the core of the годишен финансов отчет (ГФО), as Excel forms from Счетоводство Плюс exports (аналитична оборотна ведомост, хронология, главна книга) — in thousands as filed and to the cent, with the comparatives, what every line is made of, and the checks. Use it whenever a Bulgarian accountant wants a баланс, an ОПР, a ГФО or a report during the year for a client, says things like „направи баланс и ОПР“, „ГФО за 2026“, „отчети към 30.09“, „закръгли до хиляди“, or attaches a ведомост and a хронология — even if they never name the program — and when they give the „Отчети“ workbook back („прегледах отчета“, „връщам книгата“). For the workbook where the accountant confirms which account goes on which line use sapostavyane; for the report that opens every line down to the documents use razgavaem-otchet.
 ---
 
 # Баланс и ОПР — формите
@@ -14,8 +14,8 @@ choices, the questions, and explaining the result.
 **Talk to the user in Bulgarian**, in plain accounting language, briefly.
 
 **Read `references/workflow.md` once per conversation**: what to ask, the
-exports, running the script, the questions, the client's file and the rules. It
-is common to the plugin's three skills.
+exports, running the script, the questions, the client's file, the report given
+back and the rules. It is common to the plugin's skills.
 
 ## The workbook „Отчети … .xlsx“
 
@@ -50,19 +50,30 @@ The totals are formulas over the lines. The ОПР needs the хронологи�
    - where the workbook is, and its sheets in one line;
    - the lines the rounding corrected, if any (they are in „Изчисления“);
    - what is left for the accountant to confirm, and what was decided this time;
+   - what happens next: „Прегледайте книгата в Excel. Ако закръгляте друго или
+     знаете число, което го няма в експортите („над 1 година“, миналогодишния
+     ОПР) — напишете го направо във формите. После ми я върнете: сверявам я с
+     книгите и я записвам като прегледана.“;
    - the workbook holds the client's books: send it only to whom may see them;
    - then one line offering the other two: „Ако искате да проверите
      съпоставянето сметка → статия или да видите как се образува всеки ред до
      документите — кажете.“;
    - and one inviting feedback: „Ако нещо в отчета не е както трябва — кажете
      ми какво и защо; записвам го за разработчика.“
+6. **The workbook comes back** (`workflow.md` §8): compare it with
+   `--checked`, tell what the script found, settle it with the accountant, until
+   it says „ЗАПИСАНО“. The separate reports of the same date (ОСК, ОПП, the
+   справка за ДА) are taken after it.
+7. **At 31.12., once it is recorded**, offer the next part of the ГФО in one line:
+   „ГФО е прегледан. Да направя ли и приложението към него?“ That is
+   `prilozhenie`. Do not offer the other reports.
 
 ## References
 
 | file | read it for |
 |---|---|
-| `references/workflow.md` | the common part: exports, the script, the questions, the client's file and history, recording feedback and decisions, the rules |
-| `references/outputs.md` | the three outputs, the client's file, reading the workbook back |
+| `references/workflow.md` | the common part: exports, the script, the questions, the client's file and history, recording feedback and decisions, the rules, the report given back (§8) |
+| `references/outputs.md` | the three outputs, the client's file, reading the workbooks back, the checked reports |
 | `references/balance-sheet.md` | the баланс: the forms, the codes, from the ведомост to the lines |
 | `references/income-statement.md` | the ОПР: the forms, the lines and their sources, the result |
 | `references/account-mapping.md` | how an account reaches a line; the typical rules and the client's |

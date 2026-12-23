@@ -9,8 +9,8 @@ formulas with a cached value, a few cell styles, column widths, frozen panes,
 an autofilter and merged cells. For the reports' workbooks also: a drop-down
 list from a range of another sheet (choice_from), defined names, rows grouped
 under a line (outline, with Excel's „+“), a highlight by a formula
-(conditional formatting), a box border (grey, or in a colour given), an indent
-and the print setup. Each of these is off unless used: a workbook that does not
+(conditional formatting), a box border (grey, or in a colour given), an indent,
+the print setup and codes kept as text (number_text). Each of these is off unless used: a workbook that does not
 use them is written as before, byte for byte.
 
     wb = Workbook()
@@ -150,6 +150,7 @@ class Sheet:
         self.highlights = []       # (range, formula, style index of wb.highlight_style): conditional formatting
         self.landscape = False     # print across
         self.fit_width = False     # print one page wide
+        self.number_text = []      # ranges where a number is meant to be text (codes): no green corners there
         self._next = 1
 
     # -- writing -----------------------------------------------------------
@@ -329,6 +330,9 @@ class Sheet:
         if self.landscape or self.fit_width:
             out.append('<pageSetup paperSize="9"' + (' orientation="landscape"' if self.landscape else "")
                        + (' fitToWidth="1" fitToHeight="0"' if self.fit_width else "") + "/>")
+        if self.number_text:
+            out.append("<ignoredErrors>" + "".join(f'<ignoredError sqref="{r}" numberStoredAsText="1"/>'
+                                                   for r in self.number_text) + "</ignoredErrors>")
         out.append("</worksheet>")
         return "".join(out)
 

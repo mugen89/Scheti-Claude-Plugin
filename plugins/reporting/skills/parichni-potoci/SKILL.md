@@ -50,34 +50,42 @@ them.
    its checks. Give the accountant:
    - the ОПП's part;
    - what is not right;
-   - the „?“ questions with the plugin's proposals. These are the supplier
-     payments split by their invoices, the lines marked to check, and the
-     overdraft. Ask about the баланс's own questions only when they change the
+   - the „?“ questions with the plugin's proposals. These are what СС 7 leaves
+     to the firm (the interest, the dividends, the VAT of the assets:
+     `cash-flow.md` §3, once per client), the supplier payments split by their
+     invoices, the lines marked to check, and the overdraft. Ask about the баланс's own questions only when they change the
      ОПП, such as which accounts are cash;
    - where the file is.
 4. **The answers** go into the client's file (`cash-flow.md` §8):
-   - a line for an account or a partner goes in `cash_flow_rules`;
+   - a line for an account or a partner goes in `cash_flow_rules`, also when the
+     accountant confirms the typical one; the VAT of the assets in
+     `cash_flow_asset_vat`;
    - an amount the books cannot show goes in `dates.<date>.cash_flow_parts`.
      Examples are a supplier's payment for an asset invoiced last year, or an
      advance;
    - last year's ОПП from last year's ГФО goes in
      `dates.<end of last year>.cash_flow`. Ask for it once per client.
 
-   Then build again. The accountant may also change „Ред“ in „Движения“
-   directly. Such a change stays in that workbook until you write it into the
-   client's file. Record every correction and decision (`workflow.md` §6).
+   Then build again. The accountant may also change „Ред“ in „Движения“ and type
+   last year in the yellow columns: with the workbook given back (step 6) both go
+   into the client's file. Record every correction and decision
+   (`workflow.md` §6).
 5. **Hand over**, in Bulgarian and briefly:
    - where the workbook is, and its sheets in one line;
    - the checks, and what is left for the accountant to confirm;
+   - if they change something in the workbook: „Върнете ми я — избраното става
+     правило на клиента.“ (`workflow.md` §8);
    - the workbook holds the client's books: send it only to whom may see them;
    - one line inviting feedback: „Ако нещо в отчета не е както трябва — кажете
      ми какво и защо; записвам го за разработчика.“
+6. **The workbook comes back** (`workflow.md` §8): after the ГФО of the same
+   date, with `--checked`.
 
 ## References
 
 | file | read it for |
 |---|---|
-| `references/workflow.md` | the common part: exports, the script, the questions, the client's file and history, feedback, the rules |
+| `references/workflow.md` | the common part: exports, the script, the questions, the client's file and history, feedback, the rules, the report given back (§8) |
 | `references/cash-flow.md` | the ОПП: the form, the cash, the lines, the investing split, the overdraft, the thousands, the client's rules |
 | `references/outputs.md` | the client's file (§4) and its history (§6) |
 | `references/balance-sheet.md` | the баланс, whose cash and non-current assets the ОПП uses |

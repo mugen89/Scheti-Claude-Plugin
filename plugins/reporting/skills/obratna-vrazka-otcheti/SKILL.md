@@ -44,8 +44,9 @@ folder or up to 3 folders above.
 - **A problem, an idea, a result that was right.** Record it as in
   `workflow.md` §6:
   1. ask only what is missing, in one message — what exactly (line, account,
-     partner, figure), the right treatment, why, and whether it holds for this
-     report, this client or all clients;
+     partner, figure), the right treatment, why, whether it holds for this
+     report, this client or all clients, and who says it (once per conversation:
+     several people test the plugin);
   2. write the entry as JSON in the working folder (the fields are in the
      docstring of `report_log.py`) and run
      `python "<skill-dir>/scripts/report_log.py" add "<work>/entry.json" --clients "<work>/scheti-clients"`;
@@ -67,7 +68,8 @@ folder or up to 3 folders above.
    - „Обратна връзка“ — the entries;
    - „История“ — every report built (the date, the exports, the outputs, the
      totals, the failed checks and the questions), every workbook read back,
-     every export that could not be read, every failure;
+     every report given back (recorded as checked, or what stopped it), every
+     export that could not be read, every failure;
    - „Правила“ — each client's own rules; the amounts the accountant gave stay
      out;
    - „За разработчика“ — what the export holds.
@@ -75,8 +77,9 @@ folder or up to 3 folders above.
 3. The log names the clients, their partners and the files: it is for use
    inside the office. If it will leave the office, use `--anonymize`: clients
    become „клиент 1, 2 …“ (also where their name or ЕИК stands in a text), the
-   partners named in the checks and the rules „контрагент 1, 2 …“, files
-   „файл 1, 2 …“, numbers of 9–13 digits „[номер]“. The amounts stay — the
+   partners named in the checks and the rules „контрагент 1, 2 …“, who went
+   through the reports „проверяващ 1, 2 …“, files „файл 1, 2 …“, numbers of 9–13
+   digits „[номер]“. The amounts stay — the
    totals and the differences the checks name: they are what the developer
    needs to find the case.
 4. After an anonymized export, read the `.json` yourself. A person's name, an

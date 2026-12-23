@@ -119,3 +119,7 @@ In `reporting.json` (`outputs.md` §4):
 - `side`: the equity account's side (Дт, Кт or ±);
 - `row`: one of 2, 3, 5-а, 5-б, 7, 7-а, 8, 9-а, 9-б, 10, 12, or „—“ (not a
   movement).
+
+A row chosen in „Движения“ becomes such a rule when the workbook is given back
+(`workflow.md` §8). It holds for every movement with the same account, side and
+counter-account.
